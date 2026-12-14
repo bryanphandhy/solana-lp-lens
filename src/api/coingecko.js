@@ -268,6 +268,14 @@ export class CoinGeckoClient {
     return promise;
   }
 
+  _isVercelRuntime() {
+    try {
+      return typeof location !== "undefined" && /\.vercel\.app$/i.test(location.hostname);
+    } catch {
+      return false;
+    }
+  }
+
   _onchainUrlAndHeaders(path) {
     const cfg = this.getApiConfig();
     if (cfg.tier === "pro" && cfg.key) {
@@ -280,6 +288,14 @@ export class CoinGeckoClient {
       return {
         url: `https://api.coingecko.com/api/v3/onchain${path}`,
         headers: { "x-cg-demo-api-key": cfg.key },
+      };
+    }
+    if (this._isVercelRuntime()) {
+      const [rawPath, rawQuery = ""] = path.split("?");
+      const sep = rawQuery ? "&" : "";
+      return {
+        url: `/api/cg?host=gt&path=${encodeURIComponent(rawPath)}${sep}${rawQuery}`,
+        headers: {},
       };
     }
     return {
@@ -300,6 +316,14 @@ export class CoinGeckoClient {
       return {
         url: `https://api.coingecko.com/api/v3${path}`,
         headers: { "x-cg-demo-api-key": cfg.key },
+      };
+    }
+    if (this._isVercelRuntime()) {
+      const [rawPath, rawQuery = ""] = path.split("?");
+      const sep = rawQuery ? "&" : "";
+      return {
+        url: `/api/cg?host=cg&path=${encodeURIComponent(rawPath)}${sep}${rawQuery}`,
+        headers: {},
       };
     }
     return {

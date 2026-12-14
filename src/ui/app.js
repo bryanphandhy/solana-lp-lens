@@ -760,6 +760,12 @@ async function runWalletExitAudit(addr) {
         ? `Simulate Jupiter Exit Tx (${swappable.symbol} → USDC)`
         : "Simulate Jupiter Exit Tx";
     }
+    if ($("btnExecuteExitWallet")) {
+      $("btnExecuteExitWallet").disabled = !swappable;
+      $("btnExecuteExitWallet").textContent = swappable
+        ? `Sign Exit (${swappable.symbol} → USDC)`
+        : "Sign Exit in Wallet";
+    }
     renderWalletFillsAudit(target);
   } catch (err) {
     $("walletAuditStatus").textContent = `Wallet scan notice: ${err.message}`;
@@ -1407,6 +1413,58 @@ function wireEvents() {
       `;
     } catch (err) {
       box.innerHTML = `Exit swap preview notice: ${esc(err.message)}`;
+    }
+  });
+
+  // v4.0 Tab 4 Direct Phantom/Solflare Wallet Exit Signing (explicit user confirmation only)
+  $("btnExecuteExitWallet")?.addEventListener("click", async () => {
+    const holdings = state.walletAudit?.summary?.holdings || [];
+    const target = holdings.find(
+      (h) => h.mint !== USDC_MINT && !h.isFrozen && h.paperUsd >= 1 && Number(h.amountRaw) > 0 && h.liquidityStatus !== "NO_ROUTE"
+    );
+    const box = $("walletTxPreviewBox");
+    if (!target || !box) return;
+    box.hidden = false;
+    const provider = window.phantom?.solana || window.solflare || window.backpack || window.solana;
+    if (!provider) {
+      box.innerHTML = `No browser Solana wallet detected — simulating dry-run exit tx for <b>${esc(target.symbol)} → USDC</b> first or open directly in <a href="https://jup.ag/swap/${esc(target.mint)}-${USDC_MINT}" target="_blank" rel="noopener">Jupiter ↗</a>.`;
+      $("btnBuildExitTx")?.click();
+      return;
+    }
+    try {
+      if (!state.walletAddress) {
+        const cRes = await connectSolanaWallet();
+        if (cRes.ok) {
+          state.walletAddress = cRes.publicKey;
+          $("walletBadge").textContent = `${cRes.walletName}: ${cRes.publicKey.slice(0, 6)}…${cRes.publicKey.slice(-4)}`;
+          $("connectWalletBtn").textContent = `${cRes.publicKey.slice(0, 4)}…${cRes.publicKey.slice(-4)}`;
+        }
+      }
+      const pubkey = state.walletAddress || "";
+      if (!pubkey) throw new Error("Connect your Phantom/Solflare wallet first.");
+      box.textContent = `Building serialized VersionedTransaction for ${target.symbol} → USDC…`;
+      const prev = await buildJupiterSwapPreview({
+        inputMint: target.mint,
+        outputMint: USDC_MINT,
+        amountRaw: target.amountRaw,
+        userPublicKey: pubkey,
+        slippageBps: 150,
+      });
+      if (!prev.swapTransactionBase64) throw new Error("Jupiter swap transaction payload unavailable.");
+      const bin = atob(prev.swapTransactionBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const txObj = window.solanaWeb3?.VersionedTransaction ? window.solanaWeb3.VersionedTransaction.deserialize(bytes) : null;
+      if (!txObj || typeof provider.signAndSendTransaction !== "function") {
+        box.innerHTML = `Serialized VersionedTransaction ready (${bytes.length} bytes) — open <a href="https://jup.ag/swap/${esc(target.mint)}-${USDC_MINT}" target="_blank" rel="noopener">Jupiter ↗</a> to execute with ${esc(pubkey.slice(0, 6))}…${esc(pubkey.slice(-4))}.`;
+        return;
+      }
+      box.textContent = `Awaiting explicit wallet confirmation for ${target.symbol} → USDC…`;
+      const sent = await provider.signAndSendTransaction(txObj);
+      const sig = sent?.signature || String(sent || "");
+      box.innerHTML = `<b>Submitted Exit Transaction!</b> <a href="https://solscan.io/tx/${esc(sig)}" target="_blank" rel="noopener"><code>${esc(sig)}</code> ↗</a>`;
+    } catch (err) {
+      box.innerHTML = `Wallet exit notice: ${esc(err.message)}`;
     }
   });
 
