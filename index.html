@@ -44,8 +44,8 @@
       <div class="brand-wrap">
         <div class="logo-mark" aria-hidden="true">SL</div>
         <div>
-          <div class="brand-title">SolanaLP Lens <span class="ver-badge">v2.0</span></div>
-          <div class="brand-sub">CLMM Range Frontier · Survivorship-Free Backtester · Wallet Exit Audit · xStocks RWA</div>
+          <div class="brand-title">SolanaLP Lens <span class="ver-badge">v3.0</span></div>
+          <div class="brand-sub">CLMM Range Frontier · Survivorship-Free Backtester · Execution Quality · Wallet Exit Audit · xStocks Alerts</div>
         </div>
       </div>
       <div class="top-badges">
@@ -63,7 +63,7 @@
       <button data-tab="discover" type="button">2. Pools &amp; Crash Lab</button>
       <button data-tab="execution" type="button">3. Slippage &amp; Rug Audit</button>
       <button data-tab="wallet" type="button">4. Wallet Exit Audit</button>
-      <button data-tab="macro" type="button">5. xStocks &amp; Funding</button>
+      <button data-tab="macro" type="button">5. xStocks &amp; Alerts <span id="macroAlertBadge" class="tab-alert-badge" hidden>0</span></button>
       <button data-tab="ledger" type="button">6. Ledger &amp; API</button>
     </div>
   </nav>
@@ -71,7 +71,12 @@
   <main class="container">
     <div class="status-bar">
       <span id="statusText">Bootstrapping live Solana pools from CoinGecko Onchain API...</span>
-      <span class="mono status-hint">20/20 Math Tests · Zero Bundled Keys</span>
+      <div class="quick-demo-bar">
+        <button id="btnQuickCrash" class="quick-demo-btn" type="button" title="Load 180-day MELANIA crash backtest">1-Click: MELANIA 180d Crash</button>
+        <button id="btnQuickWallet" class="quick-demo-btn" type="button" title="Audit live Solana trader exit liquidity & swap fills">Audit Live Wallet</button>
+        <button id="btnQuickXstocks" class="quick-demo-btn" type="button" title="Jump to xStocks Arbitrage & Divergence Alerts">xStocks &amp; Alerts</button>
+        <span class="mono status-hint">28/28 Tests</span>
+      </div>
     </div>
 
     <!-- Active Pool Summary Strip -->
@@ -271,9 +276,28 @@
         <div class="card">
           <div class="card-head">
             <h3>Solana Execution Blueprint, Actions/Blink &amp; Venue Deep Links</h3>
-            <span class="source-tag">Solana Actions + Wallet Standard</span>
+            <span class="source-tag">Solana Actions + Jupiter Swap v1</span>
           </div>
           <div id="execLinksBox"></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <div class="card-head">
+          <h3>Historical Swap Execution-Quality Report (Real Fills vs CoinGecko OHLCV Midpoint)</h3>
+          <span class="source-tag">CoinGecko Trades × OHLCV Execution Audit</span>
+        </div>
+        <div class="kpi-sub" style="margin-bottom:10px;">
+          Compares every real mainnet swap fill in this pool against the CoinGecko OHLCV market midpoint at that exact timestamp to quantify <b>Volume-Weighted Slippage (VWAS)</b>, <b>Total Hidden Slippage Cost (USD)</b>, and <b>Adverse-Selection / Sandwich Candidates (&ge;75 bps)</b>.
+        </div>
+        <div class="kpi-grid" id="execQualityKpis" style="margin-bottom:12px;"></div>
+        <div class="charts-grid">
+          <div>
+            <div id="chartExecQuality"></div>
+          </div>
+          <div class="table-wrap" id="execWorstFillsWrap">
+            <div class="kpi-sub">Loading historical swap execution report…</div>
+          </div>
         </div>
       </div>
     </section>
@@ -282,23 +306,25 @@
     <section id="tab-wallet" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
-          <h3>Live Solana Wallet Exit-Liquidity &amp; Hidden Slippage Auditor</h3>
+          <h3>Live Solana Wallet Exit-Liquidity &amp; Execution-Quality Auditor</h3>
           <span class="source-tag">Jupiter Ultra Balances + Price v3 + Swap v1 + Solana RPC</span>
         </div>
         <div class="kpi-sub" style="margin-bottom:10px;">
-          Paper portfolio value lies on illiquid long-tail Solana tokens. Paste any Solana wallet (or connect Phantom/Solflare) to measure <b>Paper NAV vs. True Executable USDC Exit Value</b> after live Jupiter DEX routing impact &amp; freeze-authority checks.
+          Paper portfolio value lies on illiquid long-tail Solana tokens. Paste any Solana wallet (or connect Phantom/Solflare) to measure <b>Paper NAV vs. True Executable USDC Exit Value</b>, preview a live <b>Jupiter Swap v1 Exit Transaction</b>, and audit the wallet's realized swap fills against CoinGecko OHLCV market prices.
         </div>
         <div class="search-bar" style="margin-bottom:8px;">
           <input id="inpWalletAddr" type="text" class="mono" placeholder="Paste any Solana Base58 wallet address (e.g. active trader or treasury)..." />
           <button id="btnAuditWallet" class="btn primary" type="button">Run Live Exit Audit</button>
           <button id="btnAuditLiveTrader" class="btn" type="button">Scan Active Trader from Pool Feed</button>
+          <button id="btnBuildExitTx" class="btn" type="button" disabled>Simulate Jupiter Exit Tx</button>
         </div>
         <div id="walletAuditStatus" class="kpi-sub">Ready — click <b>Scan Active Trader from Pool Feed</b> or paste any Solana mainnet address.</div>
+        <div id="walletTxPreviewBox" class="exec-tx-preview" hidden></div>
       </div>
 
       <div class="kpi-grid" id="walletKpis"></div>
 
-      <div class="charts-grid">
+      <div class="charts-grid" style="margin-bottom:14px;">
         <div class="card">
           <div class="card-head">
             <h3>Per-Holding Paper NAV vs Executable USDC Exit Value</h3>
@@ -318,17 +344,48 @@
           <div class="table-wrap" id="walletSigsWrap"></div>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Wallet Realized Swap Fill Quality (Active Pool Fills vs CoinGecko OHLCV Market Price)</h3>
+          <span class="source-tag">Per-Wallet Execution Slippage Audit</span>
+        </div>
+        <div class="table-wrap" id="walletFillsWrap">
+          <div class="kpi-sub">Scan an active trader from the pool feed to compare their actual mainnet fills against CoinGecko OHLCV midpoints at execution time.</div>
+        </div>
+      </div>
     </section>
 
-    <!-- TAB 5: SOLANA xSTOCKS PREMIUM-VS-SLIPPAGE ARB & FUNDING/BASIS MONITOR -->
+    <!-- TAB 5: SOLANA xSTOCKS PREMIUM-VS-SLIPPAGE ARB & LIVE DIVERGENCE ALERTS -->
     <section id="tab-macro" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
+          <h3>Live Divergence &amp; Tokenized-Asset Spread Alert Center</h3>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="source-tag">Real-Time Threshold Engine</span>
+            <button id="btnRefreshMacro" class="btn sm" type="button">↻ Refresh Live Feeds</button>
+          </div>
+        </div>
+        <div class="alert-controls">
+          <label class="alert-ctrl">xStocks |Spread| &ge; <input id="inpAlertSpread" type="number" min="2" max="500" step="1" value="15" /> bps</label>
+          <label class="alert-ctrl">Perp |Ann. Funding| &ge; <input id="inpAlertFunding" type="number" min="5" max="500" step="5" value="35" /> %</label>
+          <label class="alert-ctrl">Cross-Venue Basis &ge; <input id="inpAlertBasis" type="number" min="5" max="500" step="5" value="40" /> bps</label>
+          <div class="preset-row" style="margin-top:0;" id="alertPresetChips">
+            <button class="chip" data-alert-preset="tight" type="button">Tight (10b / 20%)</button>
+            <button class="chip active" data-alert-preset="balanced" type="button">Balanced (15b / 35%)</button>
+            <button class="chip" data-alert-preset="extreme" type="button">Extreme Only (30b / 75%)</button>
+          </div>
+        </div>
+        <div id="alertsFeedWrap"><div class="kpi-sub">Evaluating live xStocks spreads, perpetual funding &amp; cross-venue basis alerts…</div></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px;">
+        <div class="card-head">
           <h3>Solana Tokenized Stocks (xStocks) Live Premium / Discount vs Global Reference &amp; Jupiter Net Arb Edge</h3>
-          <span class="source-tag">CoinGecko Onchain + v3 Tokenized Stocks + Jupiter v1</span>
+          <span class="source-tag">CoinGecko Onchain + v3 Tokenized Stocks + Jupiter Price/Swap</span>
         </div>
         <div class="kpi-sub" style="margin-bottom:10px;">
-          Compares live <b>Raydium CLMM xStock pool prices</b> on Solana against a <b>CoinGecko multi-issuer median consensus</b> (bStocks, Ondo, Coinbase, Robinhood) and deducts live Jupiter $2,500 round-trip slippage + 25 bps pool fee to separate real arb from slippage traps.
+          Compares live <b>Raydium CLMM xStock prices</b> on Solana against a <b>CoinGecko multi-issuer median consensus</b> (bStocks, Ondo, Coinbase, Robinhood) &amp; live equity feed, deducting Jupiter $2,500 round-trip slippage + 25 bps pool fee. Resilient to rate limits via live Jupiter Price v3 backup.
         </div>
         <div class="table-wrap" id="xStocksArbWrap"><div class="kpi-sub">Open this tab to load live Solana xStocks spread analysis…</div></div>
       </div>
@@ -377,7 +434,7 @@
         </div>
 
         <div class="card">
-          <h3>Exact Closed-Form CLMM &amp; Risk Formulas (20 Unit Tests Passing)</h3>
+          <h3>Exact Closed-Form CLMM, Execution &amp; Alert Formulas (28 Unit Tests Passing)</h3>
           <div class="formula-box">Deposit conservation at P0 in (Pa, Pb):
   L  = V0 / (2*sqrt(P0) - sqrt(Pa) - P0 / sqrt(Pb))
   x0 = L * (1/sqrt(P0) - 1/sqrt(Pb)),   y0 = L * (sqrt(P0) - sqrt(Pa))
@@ -390,8 +447,9 @@ Position value at price P:
 
 Impermanent Loss:  IL(P) = (V_LP(P) - (x0*P + y0)) / (x0*P + y0) &lt;= 0
 Candle Fee:        fee_i = vol_i * feeRate * inRangeFrac_i * effShare
-Net Equity:        V_LP + sum(fee_i) - entrySlip - exitSlip - solTxFee
-Wallet Haircut:    Haircut_bps = (PaperNAV - sum(JupExitUSDC)) / PaperNAV * 10000</div>
+Swap Fill Cost:    BUY: (P_fill - P_mid)/P_mid * 10000 | SELL: (P_mid - P_fill)/P_mid * 10000
+Wallet Haircut:    Haircut_bps = (PaperNAV - sum(JupExitUSDC)) / PaperNAV * 10000
+xStocks Net Arb:   Edge_bps = |Spread_bps| - (JupRoundTrip_bps + PoolFee_bps)</div>
         </div>
       </div>
 

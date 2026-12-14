@@ -11,12 +11,16 @@
 import { CoinGeckoClient, normalizePoolsResponse } from "../api/coingecko.js";
 import {
   auditSolanaWalletLive,
+  buildJupiterSwapPreview,
   buildSolanaExecutionLinks,
   connectSolanaWallet,
+  fetchJupiterPrices,
   fetchJupiterSlippageCurve,
   fetchRoundTripSlippageBps,
   fetchSolanaTokenAudit,
+  USDC_MINT,
 } from "../api/solana.js";
+import { evaluateMarketAlerts } from "../math/alerts.js";
 import {
   inferPoolFeeRate,
   optimizeRangeFrontier,
@@ -24,6 +28,7 @@ import {
   simulateRebalanceDrag,
 } from "../math/backtest.js";
 import { generatePayoffCurve } from "../math/clmm.js";
+import { analyzeTradeExecutionQuality } from "../math/execution.js";
 import { analyzeTokenizedStockSpreads, CURATED_STRESS_AND_RWA_POOLS } from "../math/rwa.js";
 import { analyzeTradeFlow } from "../math/risk.js";
 import {
@@ -32,6 +37,7 @@ import {
   fmtPrice,
   fmtUsd,
   renderEquityVsHodlChart,
+  renderExecutionSlippageChart,
   renderPayoffIlChart,
   renderPriceRangeChart,
   renderRangeFrontierChart,
@@ -51,6 +57,7 @@ const state = {
   candles: [],
   trades: [],
   tradeFlow: null,
+  execQuality: null,
   tokenAudit: null,
   slippage: null,
   backtest: null,
@@ -63,7 +70,13 @@ const state = {
   timeframe: "hour",
   limit: 168,
   slippageBps: 25,
-  macroLoaded: false,
+  xstocksLoaded: false,
+  fundingLoaded: false,
+  rwaLoaded: false,
+  xStockRows: [],
+  fundingRows: [],
+  alertConfig: { spreadBps: 15, annFundingPct: 35, basisBps: 40 },
+  latestAlerts: null,
   walletAddress: "",
   walletAudit: null,
 };
@@ -211,10 +224,28 @@ async function ensureCuratedPoolsLoaded() {
 async function loadCuratedStressPool(spec) {
   setStatus(`Loading survivorship-free preset ${spec.label} (${spec.recommendedLimit} ${spec.recommendedTf} bars)...`);
   const list = await ensureCuratedPoolsLoaded();
-  const pool = list.find((p) => p.address === spec.address);
+  let pool = list.find((p) => p.address === spec.address);
   if (!pool) {
-    setStatus(`Could not load pool ${spec.label} from CoinGecko right now.`);
-    return;
+    // Graceful fallback metadata so OHLCV backtest still runs even if pools/multi hit transient 429
+    const baseSym = spec.xSymbol || String(spec.label || "TOKEN").split("/")[0].trim();
+    pool = {
+      id: `solana_${spec.address}`,
+      address: spec.address,
+      name: `${baseSym} / USDC`,
+      dexId: spec.category === "xstock" ? "raydium-clmm" : "meteora",
+      dexName: spec.category === "xstock" ? "Raydium (CLMM)" : "Meteora",
+      baseMint: spec.mint || "",
+      baseSymbol: baseSym,
+      quoteMint: USDC_MINT,
+      quoteSymbol: "USDC",
+      basePriceUsd: 0,
+      quotePriceUsd: 1,
+      tvlUsd: 1500000,
+      vol24hUsd: 25000,
+      volToTvl: 0.016,
+      priceChange24h: 0,
+      txns24h: 0,
+    };
   }
   state.timeframe = spec.recommendedTf;
   state.limit = spec.recommendedLimit;
@@ -294,7 +325,7 @@ function attachChartHover(containerId, series) {
     }
     const tsStr = new Date(pt.ts * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
     tip.innerHTML = `
-      <div class="mono" style="color:#7dd3fc;margin-bottom:3px;">${esc(tsStr)}</div>
+      <div class="mono" style="color:var(--cg-info);font-weight:700;margin-bottom:3px;">${esc(tsStr)}</div>
       <div>Close: <b class="mono">${fmtPrice(pt.close)}</b> · In-Range: <b class="mono">${(pt.inRangeFrac * 100).toFixed(0)}%</b></div>
       <div>LP Net: <b class="mono">${fmtUsd(pt.lpNetUsd)}</b> vs HODL: <b class="mono">${fmtUsd(pt.hodlUsd)}</b></div>
       <div>Cum. Fees: <b class="mono pos">+${fmtUsd(pt.cumFeesUsd)}</b> · IL: <b class="mono neg">${fmtPct(pt.ilPct)}</b></div>
@@ -561,6 +592,93 @@ function renderTokenAuditAndTrades() {
       </div>
     `;
   }
+
+  renderExecutionQualityReport();
+}
+
+function renderExecutionQualityReport() {
+  const kpiHost = $("execQualityKpis");
+  const chartHost = $("chartExecQuality");
+  const tableHost = $("execWorstFillsWrap");
+  if (!kpiHost || !chartHost || !tableHost) return;
+
+  if (!state.trades?.length) {
+    kpiHost.innerHTML = "";
+    chartHost.innerHTML = `<div class="chart-empty">Waiting for CoinGecko pool swap stream…</div>`;
+    tableHost.innerHTML = `<div class="kpi-sub">Loading per-fill execution comparison against CoinGecko OHLCV midpoints…</div>`;
+    return;
+  }
+
+  const eq = analyzeTradeExecutionQuality({
+    trades: state.trades,
+    ohlcv: state.candles,
+    baseMint: state.activePool?.baseMint || "",
+  });
+  state.execQuality = eq;
+
+  const gradeCls =
+    eq.grade === "TIGHT" ? "pos" : eq.grade === "NORMAL" ? "warn-txt" : "neg";
+
+  kpiHost.innerHTML = `
+    <div class="card"><h3>Analyzed Mainnet Fills</h3><div class="kpi-val">${eq.analyzedCount}</div><div class="kpi-sub">${eq.matchedOhlcvCount} matched to OHLCV · Vol ${fmtUsd(eq.totalVolumeUsd, true)}</div></div>
+    <div class="card"><h3>Vol-Weighted Slippage (VWAS)</h3><div class="kpi-val ${eq.vwasBps > 50 ? "neg" : eq.vwasBps > 15 ? "warn-txt" : "pos"}">${eq.vwasBps >= 0 ? "+" : ""}${eq.vwasBps.toFixed(1)} bps</div><div class="kpi-sub">Median ${eq.medianSlippageBps >= 0 ? "+" : ""}${eq.medianSlippageBps.toFixed(1)} bps · P95 ${eq.p95SlippageBps.toFixed(1)} bps</div></div>
+    <div class="card"><h3>Total Hidden Slippage Cost</h3><div class="kpi-val neg">-${fmtUsd(eq.totalHiddenCostUsd)}</div><div class="kpi-sub">Sum across worse-than-mid fills</div></div>
+    <div class="card"><h3>Adverse Fills (&ge;75 bps)</h3><div class="kpi-val ${eq.adverseCount > 10 ? "neg" : "warn-txt"}">${eq.adverseCount}</div><div class="kpi-sub">Sandwich / impact candidates</div></div>
+    <div class="card"><h3>Execution Quality Grade</h3><div class="kpi-val ${gradeCls}" style="font-size:15px;">${esc(eq.grade)}</div><div class="kpi-sub">Real CoinGecko trades × OHLCV</div></div>
+    <div class="card"><h3>Net Signed Fill Drift</h3><div class="kpi-val ${eq.netExecutionUsd > 0 ? "neg" : "pos"}">${eq.netExecutionUsd > 0 ? "-" : "+"}${fmtUsd(Math.abs(eq.netExecutionUsd))}</div><div class="kpi-sub">Cost vs price improvement</div></div>
+  `;
+
+  chartHost.innerHTML = renderExecutionSlippageChart(eq.series);
+
+  tableHost.innerHTML = eq.worstFills.length
+    ? `<table><thead><tr><th>Tx</th><th>Side</th><th>Notional</th><th>Fill vs Mid</th><th>Slippage</th><th>Hidden Cost</th></tr></thead><tbody>` +
+      eq.worstFills
+        .map(
+          (f) => `<tr>
+          <td class="mono"><a href="https://solscan.io/tx/${esc(f.txHash)}" target="_blank" rel="noopener">${esc(f.txHash.slice(0, 8))}…</a><div class="kpi-sub">${esc(f.refSource)}</div></td>
+          <td><span class="pill ${f.side === "BUY" ? "ok" : "bad"}">${esc(f.side)}</span></td>
+          <td class="mono">${fmtUsd(f.volUsd)}</td>
+          <td class="mono">${fmtPrice(f.fillPrice)}<div class="kpi-sub">Mid ${fmtPrice(f.refPrice)}</div></td>
+          <td class="mono ${f.costBps >= 75 ? "neg" : f.costBps > 0 ? "warn-txt" : "pos"}">${f.costBps >= 0 ? "+" : ""}${f.costBps.toFixed(1)} bps</td>
+          <td class="mono ${f.costUsd > 0 ? "neg" : "pos"}">${f.costUsd > 0 ? "-" : "+"}${fmtUsd(Math.abs(f.costUsd))}</td>
+        </tr>`
+        )
+        .join("") +
+      `</tbody></table>`
+    : `<div class="kpi-sub">No valid swap fills matched for execution-quality ranking.</div>`;
+}
+
+function renderWalletFillsAudit(walletAddr) {
+  const wrap = $("walletFillsWrap");
+  if (!wrap) return;
+  const eq = analyzeTradeExecutionQuality({
+    trades: state.trades,
+    ohlcv: state.candles,
+    baseMint: state.activePool?.baseMint || "",
+    walletFilter: walletAddr,
+  });
+  if (!eq.analyzedCount) {
+    wrap.innerHTML = `<div class="kpi-sub">No swaps by <span class="mono">${esc(walletAddr.slice(0, 6))}…${esc(walletAddr.slice(-4))}</span> found in the latest ${state.trades.length} swaps of <b>${esc(state.activePool?.name || "active pool")}</b>. Click <b>Scan Active Trader from Pool Feed</b> to audit a trader with live matched fills in this pool.</div>`;
+    return;
+  }
+  wrap.innerHTML =
+    `<div class="kpi-sub" style="margin-bottom:8px;">Found <b>${eq.analyzedCount} live mainnet swaps</b> by <span class="mono">${esc(walletAddr.slice(0, 6))}…${esc(walletAddr.slice(-4))}</span> in <b>${esc(state.activePool?.name || "pool")}</b> · Volume <b>${fmtUsd(eq.totalVolumeUsd)}</b> · VWAS <b class="mono ${eq.vwasBps > 50 ? "neg" : "pos"}">${eq.vwasBps >= 0 ? "+" : ""}${eq.vwasBps.toFixed(1)} bps</b> · Total Hidden Slippage Cost <b class="mono neg">-${fmtUsd(eq.totalHiddenCostUsd)}</b></div>` +
+    `<table><thead><tr><th>Time (UTC)</th><th>Tx</th><th>Side</th><th>Notional</th><th>Fill Price</th><th>OHLCV Market Mid</th><th>Slippage</th><th>Hidden Cost</th></tr></thead><tbody>` +
+    eq.worstFills
+      .map(
+        (f) => `<tr>
+        <td class="mono">${esc((f.tsIso || "").slice(5, 19).replace("T", " "))}</td>
+        <td class="mono"><a href="https://solscan.io/tx/${esc(f.txHash)}" target="_blank" rel="noopener">${esc(f.txHash.slice(0, 10))}…</a></td>
+        <td><span class="pill ${f.side === "BUY" ? "ok" : "bad"}">${esc(f.side)}</span></td>
+        <td class="mono">${fmtUsd(f.volUsd)}</td>
+        <td class="mono">${fmtPrice(f.fillPrice)}</td>
+        <td class="mono">${fmtPrice(f.refPrice)} <span class="kpi-sub">(${esc(f.refSource)})</span></td>
+        <td class="mono ${f.costBps >= 75 ? "neg" : f.costBps > 0 ? "warn-txt" : "pos"}">${f.costBps >= 0 ? "+" : ""}${f.costBps.toFixed(1)} bps</td>
+        <td class="mono ${f.costUsd > 0 ? "neg" : "pos"}">${f.costUsd > 0 ? "-" : "+"}${fmtUsd(Math.abs(f.costUsd))}</td>
+      </tr>`
+      )
+      .join("") +
+    `</tbody></table>`;
 }
 
 async function runWalletExitAudit(addr) {
@@ -585,9 +703,11 @@ async function runWalletExitAudit(addr) {
       <div class="card"><h3>Recent Mainnet Txs</h3><div class="kpi-val">${res.recentSignatures.length}</div><div class="kpi-sub"><a href="https://solscan.io/account/${esc(target)}" target="_blank" rel="noopener">Inspect on Solscan →</a></div></div>
     `;
 
-    $("walletHoldingsWrap").innerHTML = s.holdings.length
+    const meaningfulHoldings = s.holdings.filter((h) => h.paperUsd >= 0.05 || h.isFrozen);
+    const dustCount = s.holdings.length - meaningfulHoldings.length;
+    $("walletHoldingsWrap").innerHTML = meaningfulHoldings.length
       ? `<table><thead><tr><th>Token</th><th>Balance</th><th>Paper USD</th><th>Exec. USDC</th><th>Exit Slip</th><th>Status</th><th>Route</th></tr></thead><tbody>` +
-        s.holdings
+        meaningfulHoldings
           .map((h) => {
             const pCls =
               h.liquidityStatus === "STABLE" || h.liquidityStatus === "LIQUID"
@@ -606,8 +726,11 @@ async function runWalletExitAudit(addr) {
             </tr>`;
           })
           .join("") +
+        (dustCount > 0
+          ? `<tr><td colspan="7" class="kpi-sub">+ ${dustCount} dust/spam token account${dustCount === 1 ? "" : "s"} (&lt;$0.05) omitted from exit table.</td></tr>`
+          : "") +
         `</tbody></table>`
-      : `<div class="kpi-sub">No positive SOL or SPL balances found on this address.</div>`;
+      : `<div class="kpi-sub">No positive SOL or SPL balances (&ge;$0.05) found on this address.</div>`;
 
     $("walletHaircutChart").innerHTML = renderWalletHaircutBars(s.holdings);
 
@@ -627,6 +750,17 @@ async function runWalletExitAudit(addr) {
       : `<div class="kpi-sub">No recent Mainnet signatures returned.</div>`;
 
     $("walletAuditStatus").textContent = `Audited ${target.slice(0, 6)}…${target.slice(-4)}: Paper NAV ${fmtUsd(s.paperNavUsd)} vs Executable Exit ${fmtUsd(s.executableNavUsd)} (-${s.totalHaircutBps.toFixed(1)} bps hidden impact).`;
+    if ($("walletTxPreviewBox")) $("walletTxPreviewBox").hidden = true;
+    const swappable = s.holdings.find(
+      (h) => h.mint !== USDC_MINT && !h.isFrozen && h.paperUsd >= 1 && Number(h.amountRaw) > 0 && h.liquidityStatus !== "NO_ROUTE"
+    );
+    if ($("btnBuildExitTx")) {
+      $("btnBuildExitTx").disabled = !swappable;
+      $("btnBuildExitTx").textContent = swappable
+        ? `Simulate Jupiter Exit Tx (${swappable.symbol} → USDC)`
+        : "Simulate Jupiter Exit Tx";
+    }
+    renderWalletFillsAudit(target);
   } catch (err) {
     $("walletAuditStatus").textContent = `Wallet scan notice: ${err.message}`;
   }
@@ -726,130 +860,234 @@ async function loadPoolsFeed(mode, value = "") {
   }
 }
 
-async function loadMacroTab() {
-  if (state.macroLoaded) return;
-  state.macroLoaded = true;
+function renderLiveAlerts() {
+  const wrap = $("alertsFeedWrap");
+  const badge = $("macroAlertBadge");
+  if (!wrap) return;
 
-  // 1. Live Solana xStocks Premium/Discount vs Global Tokenized-Stock Reference + Jupiter RT Slippage
-  (async () => {
-    try {
-      const [curated, cgStocks] = await Promise.all([
-        ensureCuratedPoolsLoaded(),
-        cg.getTokenizedStockMarkets(),
-      ]);
-      const xPools = curated.filter((p) =>
-        CURATED_STRESS_AND_RWA_POOLS.some((s) => s.category === "xstock" && s.address === p.address)
-      );
-      const jupMap = {};
-      await Promise.all(
-        xPools.map(async (xp) => {
-          const bps = await fetchRoundTripSlippageBps(xp.baseMint, 2500);
-          if (bps != null) jupMap[xp.baseMint] = bps;
-        })
-      );
-      const rows = analyzeTokenizedStockSpreads({
-        solanaPools: curated,
-        cgTokenizedStocks: Array.isArray(cgStocks) ? cgStocks : [],
-        jupiterRoundTripBpsByMint: jupMap,
-        poolFeeBps: 25,
+  const res = evaluateMarketAlerts({
+    xStockRows: state.xStockRows,
+    fundingRows: state.fundingRows,
+    spreadThresholdBps: state.alertConfig.spreadBps,
+    annFundingThresholdPct: state.alertConfig.annFundingPct,
+    basisThresholdBps: state.alertConfig.basisBps,
+  });
+  state.latestAlerts = res;
+
+  if (badge) {
+    if (res.totalCount > 0) {
+      badge.textContent = String(res.totalCount);
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  if (!res.alerts.length) {
+    wrap.innerHTML = `<div class="kpi-sub">No live alerts breached your current thresholds (xStocks &ge; ${res.thresholds.spreadThresholdBps} bps · Funding &ge; &plusmn;${res.thresholds.annFundingThresholdPct}% ann. · Basis &ge; ${res.thresholds.basisThresholdBps} bps). Lower thresholds or click <b>Tight</b> to inspect tighter divergences.</div>`;
+    return;
+  }
+
+  wrap.innerHTML =
+    `<div class="kpi-sub" style="margin-bottom:8px;"><b>${res.totalCount} active live alerts</b> (${res.criticalCount} Critical · ${res.actionableCount} Actionable · ${res.watchCount} Watch) across CoinGecko Tokenized Stocks &amp; Perpetual Derivatives:</div>` +
+    `<div class="alert-grid">` +
+    res.alerts
+      .slice(0, 6)
+      .map((a, idx) => {
+        const pillCls = a.severity === "CRITICAL" ? "bad" : a.severity === "ACTIONABLE" ? "ok" : "warn";
+        return `<div class="alert-card ${esc(a.severity)}">
+          <div class="alert-card-head">
+            <span class="alert-card-title">${esc(a.asset)} <span class="kpi-sub">· ${esc(a.venue)}</span></span>
+            <span class="pill ${pillCls}">${esc(a.severity)}</span>
+          </div>
+          <div class="mono" style="font-size:12.5px;font-weight:700;">${esc(a.metricLabel)} <span class="kpi-sub">(${esc(a.netEdgeLabel)})</span></div>
+          <div class="alert-card-meta">${esc(a.summary)}</div>
+          <div class="alert-card-foot">
+            <span class="kpi-sub"><b>Action:</b> ${esc(a.actionHint)}</span>
+            <button class="btn sm" data-log-alert-idx="${idx}" type="button">Log Alert</button>
+          </div>
+        </div>`;
+      })
+      .join("") +
+    `</div>`;
+
+  wrap.querySelectorAll("button[data-log-alert-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const a = state.latestAlerts?.alerts?.[Number(btn.getAttribute("data-log-alert-idx"))];
+      if (!a) return;
+      saveDecisionEntry({
+        ts: new Date().toISOString(),
+        poolName: `[ALERT] ${a.asset}`,
+        poolAddress: a.id,
+        dex: a.venue,
+        rangeLabel: a.metricLabel,
+        depositUsd: state.depositUsd,
+        cumFeesUsd: 0,
+        ilUsd: 0,
+        netPnlUsd: 0,
+        netPnlPct: 0,
+        riskScore: a.severity === "CRITICAL" ? 85 : a.severity === "ACTIONABLE" ? 45 : 30,
       });
+      setStatus(`Logged live alert (${a.asset}: ${a.metricLabel}) to Decision Ledger.`);
+    });
+  });
+}
 
-      $("xStocksArbWrap").innerHTML = rows.length
-        ? `<table><thead><tr>
-            <th>Solana xStock Pool</th><th>Solana DEX Price</th><th>Global Ref. Price</th><th>Spread (bps)</th><th>Jup RT Slip ($2.5k)</th><th>Net Arb Edge</th><th>Signal</th><th>Action</th>
-          </tr></thead><tbody>` +
-          rows
-            .map((r) => {
-              const sigCls =
-                r.signal === "RICH_ARB" || r.signal === "DISCOUNT_ARB"
-                  ? "ok"
-                  : r.signal === "PARITY"
-                  ? "cyan"
-                  : "warn";
+async function loadMacroTab(force = false) {
+  if (force) {
+    state.xstocksLoaded = false;
+    state.fundingLoaded = false;
+    state.rwaLoaded = false;
+  }
+
+  // 1. Live Solana xStocks Premium/Discount vs Global Tokenized-Stock Reference + Jupiter Price/Swap (429-resilient!)
+  if (!state.xstocksLoaded) {
+    (async () => {
+      try {
+        const xPresets = CURATED_STRESS_AND_RWA_POOLS.filter((s) => s.category === "xstock");
+        const xMints = xPresets.map((s) => s.mint).filter(Boolean);
+
+        const [curatedRes, cgStocksRes, jupPriceRes] = await Promise.allSettled([
+          ensureCuratedPoolsLoaded(),
+          cg.getTokenizedStockMarkets(),
+          fetchJupiterPrices(xMints),
+        ]);
+
+        const curated = curatedRes.status === "fulfilled" && Array.isArray(curatedRes.value) ? curatedRes.value : [];
+        const cgStocks = cgStocksRes.status === "fulfilled" && Array.isArray(cgStocksRes.value) ? cgStocksRes.value : [];
+        const jupPriceMap = jupPriceRes.status === "fulfilled" && jupPriceRes.value ? jupPriceRes.value : {};
+
+        const jupMap = {};
+        await Promise.all(
+          xMints.map(async (mint) => {
+            const bps = await fetchRoundTripSlippageBps(mint, 2500);
+            if (bps != null) jupMap[mint] = bps;
+          })
+        );
+
+        const rows = analyzeTokenizedStockSpreads({
+          solanaPools: curated,
+          cgTokenizedStocks: cgStocks,
+          jupiterPriceMap: jupPriceMap,
+          jupiterRoundTripBpsByMint: jupMap,
+          poolFeeBps: 25,
+        });
+
+        state.xStockRows = rows;
+        if (rows.length) state.xstocksLoaded = true;
+
+        $("xStocksArbWrap").innerHTML = rows.length
+          ? `<table><thead><tr>
+              <th>Solana xStock Pool</th><th>Solana Price</th><th>Global Ref.</th><th>Spread</th><th>RT Slip ($2.5k)</th><th>Net Edge</th><th>Signal</th><th>Action</th>
+            </tr></thead><tbody>` +
+            rows
+              .map((r) => {
+                const sigCls =
+                  r.signal === "RICH_ARB" || r.signal === "DISCOUNT_ARB"
+                    ? "ok"
+                    : r.signal === "PARITY"
+                    ? "cyan"
+                    : "warn";
+                const srcTag = r.priceSource === "Jupiter Price v3 Live" ? " · Jup v3" : "";
+                const shortRef =
+                  r.refIssuerCount > 1
+                    ? `${r.refIssuerCount} issuers${r.underlyingStockPrice ? ` · Eq ${fmtPrice(r.underlyingStockPrice)}` : ""}`
+                    : `${r.refLabel.slice(0, 20)}${r.underlyingStockPrice ? ` · Eq ${fmtPrice(r.underlyingStockPrice)}` : ""}`;
+                return `<tr>
+                  <td><b>${esc(r.poolName)}</b><div class="kpi-sub">Raydium · ${fmtUsd(r.tvlUsd, true)}${esc(srcTag)}</div></td>
+                  <td class="mono"><b>${fmtPrice(r.solanaDexPrice)}</b></td>
+                  <td class="mono">${fmtPrice(r.refPrice)}<div class="kpi-sub">${esc(shortRef)}</div></td>
+                  <td class="mono ${r.spreadBps >= 0 ? "pos" : "neg"}">${r.spreadBps != null ? `${r.spreadBps >= 0 ? "+" : ""}${r.spreadBps.toFixed(1)} bps` : "—"}</td>
+                  <td class="mono">${r.rtSlipBps != null ? `${r.rtSlipBps.toFixed(1)} bps` : "—"}</td>
+                  <td class="mono ${r.netArbEdgeBps > 5 ? "pos" : "neg"}">${r.netArbEdgeBps != null ? `${r.netArbEdgeBps >= 0 ? "+" : ""}${r.netArbEdgeBps.toFixed(1)} bps` : "—"}</td>
+                  <td><span class="pill ${sigCls}">${esc(r.signal.replace(/_/g, " "))}</span></td>
+                  <td><button class="btn sm primary" data-backtest-xstock="${esc(r.poolAddress)}" type="button">Backtest</button></td>
+                </tr>`;
+              })
+              .join("") +
+            `</tbody></table>`
+          : `<div class="kpi-sub">Tokenized stock quotes momentarily rate-limited — click <b>↻ Refresh Live Feeds</b> above to retry.</div>`;
+
+        $("xStocksArbWrap").querySelectorAll("button[data-backtest-xstock]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const addr = btn.getAttribute("data-backtest-xstock");
+            const spec = CURATED_STRESS_AND_RWA_POOLS.find((s) => s.address === addr);
+            if (spec) loadCuratedStressPool(spec);
+          });
+        });
+
+        renderLiveAlerts();
+      } catch (err) {
+        $("xStocksArbWrap").innerHTML = `<div class="kpi-sub">xStocks monitor note: ${esc(err.message)} — click <b>↻ Refresh Live Feeds</b> to retry.</div>`;
+      }
+    })();
+  }
+
+  // 2. Perpetual Funding & Open Interest
+  if (!state.fundingLoaded) {
+    cg.getDerivativesTickers()
+      .then((val) => {
+        if (!Array.isArray(val) || !val.length) return;
+        state.fundingRows = val;
+        state.fundingLoaded = true;
+        const interesting = val
+          .filter((d) => Number(d.open_interest || 0) > 100000 && d.funding_rate != null)
+          .sort((a, b) => Math.abs(Number(b.funding_rate || 0)) - Math.abs(Number(a.funding_rate || 0)))
+          .slice(0, 14);
+        $("fundingTableWrap").innerHTML =
+          `<table><thead><tr><th>Venue</th><th>Symbol</th><th>Price</th><th>Funding (8h)</th><th>Ann. Funding</th><th>Open Interest</th></tr></thead><tbody>` +
+          interesting
+            .map((d) => {
+              const fr = Number(d.funding_rate || 0);
+              const ann = fr * 3 * 365;
               return `<tr>
-                <td><b>${esc(r.poolName)}</b><div class="kpi-sub">${esc(r.dexName)} · TVL ${fmtUsd(r.tvlUsd, true)}</div></td>
-                <td class="mono"><b>${fmtPrice(r.solanaDexPrice)}</b></td>
-                <td class="mono">${fmtPrice(r.refPrice)}<div class="kpi-sub">${esc(r.refLabel.slice(0, 44))}</div></td>
-                <td class="mono ${r.spreadBps >= 0 ? "pos" : "neg"}">${r.spreadBps != null ? `${r.spreadBps >= 0 ? "+" : ""}${r.spreadBps.toFixed(1)} bps` : "—"}</td>
-                <td class="mono">${r.rtSlipBps != null ? `${r.rtSlipBps.toFixed(1)} bps` : "—"}</td>
-                <td class="mono ${r.netArbEdgeBps > 5 ? "pos" : "neg"}">${r.netArbEdgeBps != null ? `${r.netArbEdgeBps >= 0 ? "+" : ""}${r.netArbEdgeBps.toFixed(1)} bps` : "—"}</td>
-                <td><span class="pill ${sigCls}">${esc(r.signal.replace(/_/g, " "))}</span></td>
-                <td><button class="btn sm primary" data-backtest-xstock="${esc(r.poolAddress)}" type="button">Backtest LP</button></td>
+                <td>${esc(d.market)}</td>
+                <td class="mono"><b>${esc(d.symbol)}</b></td>
+                <td class="mono">${fmtPrice(d.price)}</td>
+                <td class="mono ${fr >= 0 ? "pos" : "neg"}">${fr >= 0 ? "+" : ""}${fr.toFixed(4)}%</td>
+                <td class="mono ${ann >= 0 ? "pos" : "neg"}">${fmtPct(ann)}</td>
+                <td class="mono">${fmtUsd(d.open_interest, true)}</td>
               </tr>`;
             })
             .join("") +
-          `</tbody></table>`
-        : `<div class="kpi-sub">Tokenized stock pools temporarily unavailable.</div>`;
-
-      $("xStocksArbWrap").querySelectorAll("button[data-backtest-xstock]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const addr = btn.getAttribute("data-backtest-xstock");
-          const spec = CURATED_STRESS_AND_RWA_POOLS.find((s) => s.address === addr);
-          if (spec) loadCuratedStressPool(spec);
-        });
+          `</tbody></table>`;
+        renderLiveAlerts();
+      })
+      .catch((err) => {
+        $("fundingTableWrap").innerHTML = `<div class="kpi-sub">Derivatives feed note: ${esc(err.message)}</div>`;
       });
-    } catch (err) {
-      $("xStocksArbWrap").innerHTML = `<div class="kpi-sub">xStocks monitor note: ${esc(err.message)}</div>`;
-    }
-  })();
-
-  // 2. Perpetual Funding & Open Interest
-  cg.getDerivativesTickers()
-    .then((val) => {
-      if (!Array.isArray(val)) return;
-      const interesting = val
-        .filter((d) => Number(d.open_interest || 0) > 100000 && d.funding_rate != null)
-        .sort((a, b) => Math.abs(Number(b.funding_rate || 0)) - Math.abs(Number(a.funding_rate || 0)))
-        .slice(0, 14);
-      $("fundingTableWrap").innerHTML =
-        `<table><thead><tr><th>Venue</th><th>Symbol</th><th>Price</th><th>Funding (8h)</th><th>Ann. Funding</th><th>Open Interest</th></tr></thead><tbody>` +
-        interesting
-          .map((d) => {
-            const fr = Number(d.funding_rate || 0);
-            const ann = fr * 3 * 365;
-            return `<tr>
-              <td>${esc(d.market)}</td>
-              <td class="mono"><b>${esc(d.symbol)}</b></td>
-              <td class="mono">${fmtPrice(d.price)}</td>
-              <td class="mono ${fr >= 0 ? "pos" : "neg"}">${fr >= 0 ? "+" : ""}${fr.toFixed(4)}%</td>
-              <td class="mono ${ann >= 0 ? "pos" : "neg"}">${fmtPct(ann)}</td>
-              <td class="mono">${fmtUsd(d.open_interest, true)}</td>
-            </tr>`;
-          })
-          .join("") +
-        `</tbody></table>`;
-    })
-    .catch((err) => {
-      $("fundingTableWrap").innerHTML = `<div class="kpi-sub">Derivatives feed note: ${esc(err.message)}</div>`;
-    });
+  }
 
   // 3. RWA + Solana Dispersion (progressive render)
-  let rwaData = [];
-  let solData = [];
-  const renderMarkets = () => {
-    const combined = [
-      ...(rwaData || []).slice(0, 7).map((x) => ({ ...x, _cat: "RWA" })),
-      ...(solData || []).slice(0, 8).map((x) => ({ ...x, _cat: "Solana" })),
-    ];
-    if (!combined.length) return;
-    $("rwaTableWrap").innerHTML =
-      `<table><thead><tr><th>Asset</th><th>Bucket</th><th>Spot Price</th><th>24h Δ</th><th>7d Δ</th><th>24h Volume</th></tr></thead><tbody>` +
-      combined
-        .map(
-          (c) => `<tr>
-          <td><b>${esc(c.symbol?.toUpperCase())}</b> <span class="kpi-sub">${esc(c.name)}</span></td>
-          <td><span class="pill ${c._cat === "RWA" ? "cyan" : "violet"}">${esc(c._cat)}</span></td>
-          <td class="mono">${fmtPrice(c.current_price)}</td>
-          <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_24h || 0)}</td>
-          <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_7d_in_currency || 0)}</td>
-          <td class="mono">${fmtUsd(c.total_volume, true)}</td>
-        </tr>`
-        )
-        .join("") +
-      `</tbody></table>`;
-  };
-  cg.getRwaMarkets().then((v) => { if (Array.isArray(v)) rwaData = v; renderMarkets(); }).catch(() => {});
-  cg.getSolanaEcosystemMarkets().then((v) => { if (Array.isArray(v)) solData = v; renderMarkets(); }).catch(() => {});
+  if (!state.rwaLoaded) {
+    let rwaData = [];
+    let solData = [];
+    const renderMarkets = () => {
+      const combined = [
+        ...(rwaData || []).slice(0, 7).map((x) => ({ ...x, _cat: "RWA" })),
+        ...(solData || []).slice(0, 8).map((x) => ({ ...x, _cat: "Solana" })),
+      ];
+      if (!combined.length) return;
+      state.rwaLoaded = true;
+      $("rwaTableWrap").innerHTML =
+        `<table><thead><tr><th>Asset</th><th>Bucket</th><th>Spot Price</th><th>24h Δ</th><th>7d Δ</th><th>24h Volume</th></tr></thead><tbody>` +
+        combined
+          .map(
+            (c) => `<tr>
+            <td><b>${esc(c.symbol?.toUpperCase())}</b> <span class="kpi-sub">${esc(c.name)}</span></td>
+            <td><span class="pill ${c._cat === "RWA" ? "cyan" : "violet"}">${esc(c._cat)}</span></td>
+            <td class="mono">${fmtPrice(c.current_price)}</td>
+            <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_24h || 0)}</td>
+            <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_7d_in_currency || 0)}</td>
+            <td class="mono">${fmtUsd(c.total_volume, true)}</td>
+          </tr>`
+          )
+          .join("") +
+        `</tbody></table>`;
+    };
+    cg.getRwaMarkets().then((v) => { if (Array.isArray(v)) rwaData = v; renderMarkets(); }).catch(() => {});
+    cg.getSolanaEcosystemMarkets().then((v) => { if (Array.isArray(v)) solData = v; renderMarkets(); }).catch(() => {});
+  }
 }
 
 function switchTab(tabId) {
@@ -1057,13 +1295,15 @@ function wireEvents() {
   $("btnExportJson").addEventListener("click", () => {
     if (!state.backtest?.ok) return;
     const payload = {
-      tool: "SolanaLP Lens v2.0",
+      tool: "SolanaLP Lens v3.0",
       attribution: "Crypto Price & Market Data via CoinGecko API / GeckoTerminal; Execution via Jupiter Swap v1",
       exportedAtUtc: new Date().toISOString(),
       pool: state.activePool,
       backtest: { ...state.backtest, series: state.backtest.series.slice(-200) },
       rangeFrontier: state.frontier,
       rebalanceDrag: state.rebalanceDrag,
+      executionQuality: state.execQuality,
+      liveAlerts: state.latestAlerts,
       tokenAudit: state.tokenAudit,
       tradeFlow: state.tradeFlow,
       jupiterSlippage: state.slippage,
@@ -1117,6 +1357,91 @@ function wireEvents() {
   $("btnThemeToggle")?.addEventListener("click", () => {
     const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
     applyTheme(cur === "light" ? "dark" : "light");
+  });
+
+  // v3.0 1-Click Judge Shortcuts
+  $("btnQuickCrash")?.addEventListener("click", () => {
+    const mel = CURATED_STRESS_AND_RWA_POOLS[0];
+    if (mel) loadCuratedStressPool(mel);
+  });
+  $("btnQuickWallet")?.addEventListener("click", () => {
+    switchTab("wallet");
+    const liveTrader =
+      state.trades.find((t) => t?.attributes?.tx_from_address)?.attributes?.tx_from_address ||
+      FALLBACK_ACTIVE_TRADER;
+    runWalletExitAudit(liveTrader);
+  });
+  $("btnQuickXstocks")?.addEventListener("click", () => {
+    switchTab("macro");
+    loadMacroTab(false);
+  });
+
+  // v3.0 Tab 4 Live Jupiter Exit Swap Transaction Preview (Safe dry-run; never auto-signs)
+  $("btnBuildExitTx")?.addEventListener("click", async () => {
+    const holdings = state.walletAudit?.summary?.holdings || [];
+    const target = holdings.find(
+      (h) => h.mint !== USDC_MINT && !h.isFrozen && h.paperUsd >= 1 && Number(h.amountRaw) > 0 && h.liquidityStatus !== "NO_ROUTE"
+    );
+    const box = $("walletTxPreviewBox");
+    if (!target || !box) return;
+    box.hidden = false;
+    box.innerHTML = `Building live Solana Mainnet exit transaction via Jupiter Swap v1 for <b>${esc(target.symbol)} → USDC</b>…`;
+    try {
+      const pubkey = state.walletAddress || state.walletAudit?.walletAddress || "";
+      const prev = await buildJupiterSwapPreview({
+        inputMint: target.mint,
+        outputMint: USDC_MINT,
+        amountRaw: target.amountRaw,
+        userPublicKey: pubkey,
+        slippageBps: 150,
+      });
+      const outUsdc = Number(prev.outAmountRaw || 0) / 1_000_000;
+      const txBytes = prev.swapTransactionBase64 ? Math.round((prev.swapTransactionBase64.length * 3) / 4) : 0;
+      box.innerHTML = `
+        <div><b>Live Jupiter Swap v1 Exit Preview (${esc(target.symbol)} → USDC):</b> Expected Out <span class="mono pos"><b>${fmtUsd(outUsdc)}</b></span> · Impact <span class="mono">${prev.priceImpactBps.toFixed(1)} bps</span> · Route: <span class="mono">${esc(prev.routeLabels.join(" → ") || "Jupiter Aggregator")}</span></div>
+        <div class="kpi-sub" style="margin-top:4px;">${
+          txBytes
+            ? `Serialized Solana VersionedTransaction built (${txBytes} bytes, valid until block height ${prev.lastValidBlockHeight || "latest"}) — ready for Phantom/Solflare confirmation (dry-run only; never auto-signed).`
+            : `Live quote verified — connect Phantom/Solflare to build & sign the serialized Solana transaction.`
+        } · <a href="https://jup.ag/swap/${esc(target.mint)}-${USDC_MINT}" target="_blank" rel="noopener">Open in Jupiter →</a></div>
+      `;
+    } catch (err) {
+      box.innerHTML = `Exit swap preview notice: ${esc(err.message)}`;
+    }
+  });
+
+  // v3.0 Tab 5 Live Alert Threshold Controls & Refresh
+  const syncAlertInputs = () => {
+    state.alertConfig.spreadBps = Math.max(2, Number($("inpAlertSpread")?.value) || 15);
+    state.alertConfig.annFundingPct = Math.max(5, Number($("inpAlertFunding")?.value) || 35);
+    state.alertConfig.basisBps = Math.max(5, Number($("inpAlertBasis")?.value) || 40);
+    renderLiveAlerts();
+  };
+  $("inpAlertSpread")?.addEventListener("input", syncAlertInputs);
+  $("inpAlertFunding")?.addEventListener("input", syncAlertInputs);
+  $("inpAlertBasis")?.addEventListener("input", syncAlertInputs);
+
+  document.querySelectorAll("#alertPresetChips .chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll("#alertPresetChips .chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      const mode = chip.getAttribute("data-alert-preset");
+      const presets = {
+        tight: { s: 10, f: 20, b: 25 },
+        balanced: { s: 15, f: 35, b: 40 },
+        extreme: { s: 30, f: 75, b: 80 },
+      };
+      const cfg = presets[mode] || presets.balanced;
+      if ($("inpAlertSpread")) $("inpAlertSpread").value = String(cfg.s);
+      if ($("inpAlertFunding")) $("inpAlertFunding").value = String(cfg.f);
+      if ($("inpAlertBasis")) $("inpAlertBasis").value = String(cfg.b);
+      syncAlertInputs();
+    });
+  });
+
+  $("btnRefreshMacro")?.addEventListener("click", () => {
+    setStatus("Refreshing live CoinGecko xStocks, Jupiter Price v3, Perpetual Funding & RWA feeds...");
+    loadMacroTab(true);
   });
 }
 

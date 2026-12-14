@@ -1,12 +1,12 @@
-# SolanaLP Lens v2.0
+# SolanaLP Lens v3.0
 
-**Solana Concentrated Liquidity (CLMM) Position Planner, 7-Band Optimal Range Frontier, Survivorship-Free Real-OHLCV Backtester, Live Wallet Exit-Liquidity Auditor & Tokenized Stocks (`xStocks`) Arbitrage Terminal — powered by CoinGecko API.**
+**Solana Concentrated Liquidity (CLMM) Position Planner, 7-Band Optimal Range Frontier, Survivorship-Free Real-OHLCV Backtester, Historical Swap Execution-Quality Report, Live Wallet Exit-Liquidity & Jupiter Swap Tx Auditor, and Tokenized Stocks (`xStocks`) Arbitrage + Live Divergence Alert Terminal — powered by CoinGecko API.**
 
 Built entirely from scratch for the **CoinGecko *Long Tail* Hackathon — Trading & Financial Markets Track** on Superteam Earn (December 2026).
 
-- **Live Web App:** https://bryanphandhy.github.io/solana-lp-lens/
+- **Live Web App (Moon Light Default + Moon Night Toggle):** https://bryanphandhy.github.io/solana-lp-lens/
 - **Zero-Dependency Local Run:** `npm test && npm run dev` (Node.js >= 20, **0** external npm dependencies, **0** required API keys)
-- **Automated Quantitative Verification:** **20/20** pure deterministic math & risk unit tests passing (`npm test`)
+- **Automated Quantitative Verification:** **28/28** pure deterministic math, execution-quality, alert & risk unit tests passing (`npm test`)
 
 ---
 
@@ -50,9 +50,9 @@ CoinGecko API is the core data backbone powering every quantitative workflow thr
 | **Crash Lab & xStocks Batch** | `GET /networks/solana/pools/multi/{addresses}` | Fetches curated crash pools (`MELANIA`, `TRUMP`) + live Solana xStocks (`NVDAx`, `TSLAx`, `SPYx`) in **1 single API call** |
 | **Cross-DEX Comparator** | `GET /networks/solana/tokens/{mint}/pools` | Compares TVL, 24h Volume, Vol/TVL, and Fee APR across all Solana venues for any mint |
 | **Survivorship-Free Backtester** | `GET /networks/solana/pools/{pool}/ohlcv/{hour\|day}` | Real candle-by-candle CLMM range occupancy, fee accrual, IL, 7-band Range Frontier, Rebalance Drag, Drawdown, VaR(95%) & CVaR(95%) |
-| **Wash-Volume & Whale Audit** | `GET /networks/solana/pools/{pool}/trades` | Analyzes up to 300 live swaps for buy pressure, median vs P95 trade skew & unique wallet dispersion |
-| **Tokenized Stocks Reference** | `GET /api/v3/coins/markets?category=tokenized-stock&per_page=100` | Multi-issuer median consensus across peer tokenized stock issuers (bStocks, Ondo, Coinbase, Robinhood, EQX) |
-| **Funding/Basis & RWA Monitor** | `GET /api/v3/derivatives` & `/coins/markets` (`real-world-assets-rwa`, `solana-ecosystem`) | Cross-venue perpetual funding rates, open interest & RWA dispersion |
+| **Execution-Quality & Wash Audit** | `GET /networks/solana/pools/{pool}/trades` | Cross-references up to 300 live swaps against CoinGecko OHLCV midpoints for **VWAS, P95 tail slippage, hidden USD cost, adverse-selection count (`>=75 bps`), per-wallet fill quality** & wash-volume detection |
+| **Tokenized Stocks Reference** | `GET /api/v3/coins/markets?category=tokenized-stock&per_page=100` | Multi-issuer median consensus across peer tokenized stock issuers (bStocks, Ondo, Coinbase, Robinhood, EQX) paired with live **Spread Alert thresholds** |
+| **Funding/Basis & Divergence Alerts** | `GET /api/v3/derivatives` & `/coins/markets` (`real-world-assets-rwa`, `solana-ecosystem`) | Cross-venue perpetual funding rates, open interest, **BTC/ETH/SOL cross-venue basis dispersion alerts**, & RWA dispersion |
 
 - **Works Key-Free Out of the Box:** No API keys committed or required (`0` secrets in repo or git history; see `.env.example`).
 - **Optional Analyst/Pro Upgrade:** Judges can paste a CoinGecko Demo or Analyst/Pro key inside **Tab 6** (stored strictly in `sessionStorage`, never written to disk).
@@ -61,11 +61,11 @@ CoinGecko API is the core data backbone powering every quantitative workflow thr
 
 ## How Solana Is Used
 
-1. **Live Solana Mainnet Wallet Exit-Liquidity Auditor (`Tab 4`, `src/api/solana.js` + `src/math/wallet.js`):**
+1. **Live Solana Mainnet Wallet Exit-Liquidity, Fill Quality & Swap Tx Builder (`Tab 4`, `src/api/solana.js` + `src/math/wallet.js` + `src/math/execution.js`):**
    - Connects Phantom/Solflare via Wallet Standard (`window.solana`) **or** scans any pasted Solana Base58 address (including 1-click scanning of live active traders from CoinGecko's swap feed).
-   - Pulls live SOL & SPL/Token-2022 balances (`lite-api.jup.ag/ultra/v1/balances`), batch spot prices (`price/v3`), live Jupiter exit liquidation quotes to USDC (`swap/v1/quote`), and live finalized Mainnet signatures via CORS-enabled Solana Mainnet RPC (`solana-rpc.publicnode.com`) to compute **Paper NAV vs. Executable USDC Exit Value** and exact **Hidden Liquidity Haircut (bps)**.
-2. **Live Jupiter Swap v1 Slippage Curve & Round-Trip Arb Friction (`Tab 3` & `Tab 5`):**
-   - Queries executable Solana DEX routes across `$250`, `$1,000`, `$5,000`, and `$25,000` clips and applies measured bps directly to backtest costs and xStocks net arbitrage edge.
+   - Pulls live SOL & SPL/Token-2022 balances (`lite-api.jup.ag/ultra/v1/balances`), batch spot prices (`price/v3`), live Jupiter exit liquidation quotes to USDC (`swap/v1/quote`), live serialized Solana VersionedTransaction dry-run previews (`POST swap/v1/swap`), finalized Mainnet signatures via Solana Mainnet RPC (`solana-rpc.publicnode.com`), and per-wallet swap fill slippage vs CoinGecko OHLCV midpoints.
+2. **Live Jupiter Swap v1 Slippage Curve, Price v3 Stock Feed & Round-Trip Arb Friction (`Tab 3` & `Tab 5`):**
+   - Queries executable Solana DEX routes across `$250`, `$1,000`, `$5,000`, and `$25,000` clips, cross-checks Jupiter Price v3 live `stockData` equity quotes as a `429`-resilient live backup, and applies measured bps directly to backtest costs and xStocks net arbitrage edge.
 3. **On-Chain Solana Token Security Audit (`Tab 3`):**
    - Checks Solana `mintAuthorityDisabled`, `freezeAuthorityDisabled`, `topHoldersPercentage`, `holderCount`, and `organicScore` via Jupiter Tokens v2.
 4. **Solana Actions / Blinks & Venue Deep Links (`Tab 3` & Banner):**
@@ -75,13 +75,14 @@ CoinGecko API is the core data backbone powering every quantitative workflow thr
 
 ## Exact Quantitative Mathematics (`src/math/`)
 
-All formulas are pure, deterministic, transparent, and verified by **20 automated unit tests** (`tests/math.test.mjs`):
+All formulas are pure, deterministic, transparent, and verified by **28 automated unit tests** (`tests/math.test.mjs`):
 
 - **Exact Deposit Conservation (`clmm.js`):** For deposit $V_0$ at $P_0 \in (P_a, P_b)$:
   $$L = \frac{V_0}{2\sqrt{P_0} - \sqrt{P_a} - P_0/\sqrt{P_b}}, \quad x_0 = L\left(\frac{1}{\sqrt{P_0}} - \frac{1}{\sqrt{P_b}}\right), \quad y_0 = L(\sqrt{P_0} - \sqrt{P_a}), \quad x_0 P_0 + y_0 = V_0$$
 - **7-Band Range Frontier & Rebalance Whipsaw Drag (`backtest.js`):** Sweeps `±5%`, `±10%`, `±15%`, `±25%`, `±40%`, `±60%`, and `Full Range` over identical OHLCV history with capped realistic active-liquidity share (`<= 3.5x`) and explicit slippage + Solana tx deductions, plus simulates active out-of-range recentering costs.
-- **Composite Risk Grading (`risk.js`):** Scores `0–100` combining pool TVL, position share, range outage %, annualized volatility, historical drawdown (`SEVERE_DRAWDOWN`), stagnant volume (`STAGNANT_VOLUME`), live Jupiter slippage, Mint/Freeze authority, top-holder concentration, and wash-volume ratios.
-- **Tokenized-Stock Consensus Arb (`rwa.js`) & Wallet Haircut (`wallet.js`):** Unit-tested multi-issuer median spread calculations and executable liquidation NAV math.
+- **Historical Swap Execution Quality (`execution.js`):** Evaluates signed buy/sell fill slippage vs CoinGecko OHLCV candle midpoints, Volume-Weighted Average Slippage (VWAS), P95 tail slippage, total hidden USD cost, adverse-selection candidates (`>=75 bps`), and per-wallet fill scoping.
+- **Live Market Divergence Alert Engine (`alerts.js`):** Evaluates configurable thresholds across xStocks spreads, annualized perpetual funding, and median-trimmed cross-venue BTC/ETH/SOL perpetual basis dispersion.
+- **Composite Risk Grading (`risk.js`), Tokenized-Stock Consensus (`rwa.js`) & Wallet Haircut (`wallet.js`):** Unit-tested risk flags (`SEVERE_DRAWDOWN`, `STAGNANT_VOLUME`), multi-issuer median spreads with Jupiter fallback, and executable liquidation NAV math.
 
 ---
 
@@ -91,7 +92,7 @@ All formulas are pure, deterministic, transparent, and verified by **20 automate
 git clone https://github.com/bryanphandhy/solana-lp-lens.git
 cd solana-lp-lens
 
-# 1. Run all 20 quantitative CLMM, Frontier, Rebalance, RWA & Wallet unit tests
+# 1. Run all 28 quantitative CLMM, Frontier, Execution-Quality, Alert, RWA & Wallet unit tests
 npm test
 
 # 2. Build static production bundle (dist/)

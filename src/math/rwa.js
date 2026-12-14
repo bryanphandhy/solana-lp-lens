@@ -33,6 +33,7 @@ export const CURATED_STRESS_AND_RWA_POOLS = [
     category: "xstock",
     ticker: "NVDA",
     xSymbol: "NVDAx",
+    mint: "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
     refSymbols: ["nvdab", "nvdaon", "nvdac", "nvda", "rnvda", "nvdax"],
     tag: "xSTOCK",
     badgeClass: "cyan",
@@ -46,6 +47,7 @@ export const CURATED_STRESS_AND_RWA_POOLS = [
     category: "xstock",
     ticker: "TSLA",
     xSymbol: "TSLAx",
+    mint: "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
     refSymbols: ["tslab", "tslaon", "eqtsla", "tsla", "tslax"],
     tag: "xSTOCK",
     badgeClass: "cyan",
@@ -59,6 +61,7 @@ export const CURATED_STRESS_AND_RWA_POOLS = [
     category: "xstock",
     ticker: "SPY",
     xSymbol: "SPYx",
+    mint: "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
     refSymbols: ["spyb", "spyon", "wspyx", "spyx"],
     tag: "xETF",
     badgeClass: "cyan",
@@ -84,6 +87,7 @@ function medianNum(arr) {
 export function analyzeTokenizedStockSpreads({
   solanaPools = [],
   cgTokenizedStocks = [],
+  jupiterPriceMap = {},
   jupiterRoundTripBpsByMint = {},
   poolFeeBps = 25,
 }) {
@@ -100,8 +104,18 @@ export function analyzeTokenizedStockSpreads({
 
   return xPresets
     .map((spec) => {
-      const pool = poolByAddr.get(spec.address);
-      if (!pool || !(pool.basePriceUsd > 0)) return null;
+      const pool = poolByAddr.get(spec.address) || null;
+      const mint = pool?.baseMint || spec.mint || "";
+      const jupInfo = (mint && jupiterPriceMap?.[mint]) || null;
+      const solanaDexPrice =
+        pool && pool.basePriceUsd > 0
+          ? pool.basePriceUsd
+          : Number(jupInfo?.usdPrice || 0);
+      if (!(solanaDexPrice > 0)) return null;
+
+      const priceSource = pool && pool.basePriceUsd > 0 ? "CoinGecko Onchain" : "Jupiter Price v3 Live";
+      const underlyingStockPrice =
+        Number(jupInfo?.stockData?.price) > 0 ? Number(jupInfo.stockData.price) : null;
 
       const selfSym = spec.xSymbol.toLowerCase();
       const matchedPeers = [];
@@ -115,8 +129,8 @@ export function analyzeTokenizedStockSpreads({
       }
 
       const refCoins = matchedPeers.length ? matchedPeers : selfQuote ? [selfQuote] : [];
-      const refPrice = medianNum(refCoins.map((c) => Number(c.current_price)));
-      const refLabel = !refCoins.length
+      let refPrice = medianNum(refCoins.map((c) => Number(c.current_price)));
+      let refLabel = !refCoins.length
         ? "Unavailable"
         : refCoins.length === 1
         ? `${refCoins[0].name}`
@@ -125,9 +139,14 @@ export function analyzeTokenizedStockSpreads({
             .map((c) => c.symbol.toUpperCase())
             .join("/")})`;
 
-      const spreadBps = refPrice ? ((pool.basePriceUsd - refPrice) / refPrice) * 10000 : null;
-      const rtSlipBps = Number.isFinite(jupiterRoundTripBpsByMint[pool.baseMint])
-        ? Number(jupiterRoundTripBpsByMint[pool.baseMint])
+      if (!refPrice && underlyingStockPrice) {
+        refPrice = underlyingStockPrice;
+        refLabel = `Underlying ${spec.ticker} Equity Feed`;
+      }
+
+      const spreadBps = refPrice ? ((solanaDexPrice - refPrice) / refPrice) * 10000 : null;
+      const rtSlipBps = Number.isFinite(jupiterRoundTripBpsByMint[mint])
+        ? Number(jupiterRoundTripBpsByMint[mint])
         : null;
       const totalFrictionBps = (rtSlipBps ?? 0) + poolFeeBps;
       const netArbEdgeBps =
@@ -147,12 +166,14 @@ export function analyzeTokenizedStockSpreads({
       return {
         ticker: spec.ticker,
         xSymbol: spec.xSymbol,
-        poolAddress: pool.address,
-        poolName: pool.name,
-        dexName: pool.dexName,
-        baseMint: pool.baseMint,
-        solanaDexPrice: pool.basePriceUsd,
+        poolAddress: pool?.address || spec.address,
+        poolName: pool?.name || `${spec.xSymbol} / USDC`,
+        dexName: pool?.dexName || "Raydium (CLMM)",
+        priceSource,
+        baseMint: mint,
+        solanaDexPrice,
         refPrice,
+        underlyingStockPrice,
         refIssuerCount: refCoins.length,
         refLabel,
         spreadBps,
@@ -160,8 +181,8 @@ export function analyzeTokenizedStockSpreads({
         poolFeeBps,
         netArbEdgeBps,
         signal,
-        tvlUsd: pool.tvlUsd,
-        vol24hUsd: pool.vol24hUsd,
+        tvlUsd: pool?.tvlUsd || Number(jupInfo?.liquidity || 0),
+        vol24hUsd: pool?.vol24hUsd || 0,
         pool,
       };
     })

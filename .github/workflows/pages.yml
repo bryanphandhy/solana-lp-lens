@@ -24,7 +24,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run Quantitative Math Unit Tests (20 tests)
+      - name: Run Quantitative Math Unit Tests (28 tests)
         run: npm test
       - name: Build Static Production Bundle
         run: npm run build

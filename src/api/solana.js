@@ -104,6 +104,68 @@ export async function fetchJupiterSlippageCurve(targetMint, ticketSizesUsd = [25
   return out;
 }
 
+export async function fetchJupiterPrices(mints = []) {
+  const clean = Array.from(new Set((mints || []).map((s) => String(s || "").trim()).filter(Boolean)));
+  if (!clean.length) return {};
+  try {
+    const resp = await fetch(
+      `https://lite-api.jup.ag/price/v3?ids=${encodeURIComponent(clean.join(","))}`,
+      { headers: { Accept: "application/json" } }
+    );
+    if (!resp.ok) return {};
+    return (await resp.json()) || {};
+  } catch {
+    return {};
+  }
+}
+
+export async function buildJupiterSwapPreview({
+  inputMint = USDC_MINT,
+  outputMint,
+  amountRaw,
+  userPublicKey = "",
+  slippageBps = 100,
+}) {
+  if (!outputMint || !amountRaw) throw new Error("Missing swap mint or amount");
+  const qResp = await fetch(
+    `https://lite-api.jup.ag/swap/v1/quote?inputMint=${encodeURIComponent(inputMint)}` +
+      `&outputMint=${encodeURIComponent(outputMint)}&amount=${encodeURIComponent(String(amountRaw))}&slippageBps=${slippageBps}`,
+    { headers: { Accept: "application/json" } }
+  );
+  if (!qResp.ok) throw new Error(`Jupiter quote HTTP ${qResp.status}`);
+  const quoteResponse = await qResp.json();
+  const routeLabels = Array.from(
+    new Set((quoteResponse.routePlan || []).map((r) => r?.swapInfo?.label).filter(Boolean))
+  );
+  const out = {
+    ok: true,
+    quoteResponse,
+    outAmountRaw: quoteResponse.outAmount || "0",
+    priceImpactBps: Math.abs(Number(quoteResponse.priceImpactPct || 0)) * 10000,
+    routeLabels,
+    swapTransactionBase64: null,
+    lastValidBlockHeight: null,
+  };
+  if (userPublicKey && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(userPublicKey)) {
+    const sResp = await fetch("https://lite-api.jup.ag/swap/v1/swap", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        quoteResponse,
+        userPublicKey,
+        wrapAndUnwrapSol: true,
+        dynamicComputeUnitLimit: true,
+      }),
+    });
+    if (sResp.ok) {
+      const sj = await sResp.json();
+      out.swapTransactionBase64 = sj.swapTransaction || null;
+      out.lastValidBlockHeight = sj.lastValidBlockHeight || null;
+    }
+  }
+  return out;
+}
+
 export async function fetchRoundTripSlippageBps(targetMint, clipUsd = 2500) {
   const mint = String(targetMint || "").trim();
   if (!mint || mint === USDC_MINT) return 0;

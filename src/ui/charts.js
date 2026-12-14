@@ -17,7 +17,7 @@ export function fmtUsd(v, compact = false) {
 export function fmtPrice(v) {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return "—";
-  if (n >= 100) return `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (n >= 100) return `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (n >= 1) return `$${n.toFixed(4)}`;
   if (n >= 0.0001) return `$${n.toFixed(6)}`;
   return `$${n.toExponential(3)}`;
@@ -331,4 +331,49 @@ export function renderWalletHaircutBars(holdings = []) {
       </div>`;
     })
     .join("");
+}
+
+export function renderExecutionSlippageChart(series) {
+  if (!series || series.length < 2) {
+    return `<div class="chart-empty">Waiting for CoinGecko pool swaps + OHLCV bars to plot per-fill slippage.</div>`;
+  }
+  const W = 640;
+  const H = 190;
+  const pad = { l: 54, r: 14, t: 22, b: 24 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const vals = series.map((s) => Math.max(-250, Math.min(400, Number(s.costBps || 0))));
+  const yMin = Math.min(-40, ...vals);
+  const yMax = Math.max(95, ...vals);
+  const yAt = (v) => pad.t + plotH - ((v - yMin) / Math.max(1, yMax - yMin)) * plotH;
+  const zeroY = yAt(0);
+  const advY = yAt(75);
+  const slotW = plotW / series.length;
+  const barW = Math.max(2.5, Math.min(10, slotW * 0.72));
+
+  const bars = series
+    .map((s, i) => {
+      const v = Math.max(-250, Math.min(400, Number(s.costBps || 0)));
+      const x = pad.l + i * slotW + (slotW - barW) / 2;
+      const yV = yAt(v);
+      const yTop = Math.min(yV, zeroY);
+      const h = Math.max(1.5, Math.abs(zeroY - yV));
+      const fill = v >= 75 ? "var(--cg-red)" : v > 0 ? "#f59e0b" : "var(--cg-success)";
+      return `<rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="1.2" fill="${fill}" opacity="0.88" />`;
+    })
+    .join("");
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Per-Swap Execution Slippage vs OHLCV Midpoint">
+    <line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${W - pad.r}" y2="${zeroY.toFixed(1)}" stroke="var(--chart-axis)" stroke-opacity="0.55" />
+    <line x1="${pad.l}" y1="${advY.toFixed(1)}" x2="${W - pad.r}" y2="${advY.toFixed(1)}" stroke="var(--cg-red)" stroke-opacity="0.50" stroke-dasharray="3 3" />
+    <text x="${pad.l - 5}" y="${(pad.t + 6).toFixed(1)}" text-anchor="end" class="svg-axis">+${Math.round(yMax)}b</text>
+    <text x="${pad.l - 5}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" class="svg-axis">0 bps</text>
+    <text x="${pad.l - 5}" y="${(pad.t + plotH).toFixed(1)}" text-anchor="end" class="svg-axis">${Math.round(yMin)}b</text>
+    <text x="${W - pad.r}" y="${(advY - 4).toFixed(1)}" text-anchor="end" class="svg-axis" style="fill:var(--cg-red);">+75 bps Adverse Threshold</text>
+    ${bars}
+    <text x="${pad.l}" y="13" class="svg-axis">Fill Slippage vs CoinGecko OHLCV Midpoint (Red/Amber = Cost · Green = Price Improvement)</text>
+    <text x="${pad.l}" y="${H - 5}" class="svg-axis">Older Swaps →</text>
+    <text x="${W - pad.r}" y="${H - 5}" text-anchor="end" class="svg-axis">Latest Mainnet Fills (${series.length})</text>
+  </svg>`;
 }

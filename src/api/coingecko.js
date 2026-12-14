@@ -33,11 +33,12 @@ class RateLimitedQueue {
 export class CoinGeckoClient {
   constructor() {
     this.memCache = new Map();
+    this.inFlight = new Map();
     this.telemetry = [];
     this.cacheHits = 0;
     this.liveRequests = 0;
     this.errors = 0;
-    this.onchainQueue = new RateLimitedQueue(1900);
+    this.onchainQueue = new RateLimitedQueue(2050);
     this.v3Queue = new RateLimitedQueue(2000);
     this.listeners = new Set();
   }
@@ -155,8 +156,13 @@ export class CoinGeckoClient {
       return cached;
     }
 
+    // Deduplicate concurrent identical requests so rapid tab clicks never double-hit CoinGecko
+    if (this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey);
+    }
+
     const targetQueue = cacheKey.startsWith("v3:") ? this.v3Queue : this.onchainQueue;
-    return targetQueue.enqueue(async () => {
+    const promise = targetQueue.enqueue(async () => {
       const again = this._readCache(cacheKey, ttlMs);
       if (again !== null) {
         this.cacheHits++;
@@ -174,36 +180,58 @@ export class CoinGeckoClient {
         return resp;
       };
 
+      const returnStaleIfAny = () => {
+        const stale = this._readCache(cacheKey, ttlMs, true);
+        if (stale !== null) {
+          this.cacheHits++;
+          this.telemetry.push({
+            ts: new Date().toISOString(),
+            endpoint: cacheKey,
+            status: 200,
+            latencyMs: Math.round(performance.now() - t0),
+            source: "STALE",
+          });
+          this._emit();
+          return stale;
+        }
+        return null;
+      };
+
       try {
-        let resp;
-        try {
-          resp = await attemptFetch();
-        } catch {
-          await new Promise((r) => setTimeout(r, 2800));
-          resp = await attemptFetch();
-        }
-        if (resp.status === 429) {
-          await new Promise((r) => setTimeout(r, 3000));
-          resp = await attemptFetch();
-        }
-        if (resp.status === 429) {
-          const stale = this._readCache(cacheKey, ttlMs, true);
-          if (stale !== null) {
-            this.cacheHits++;
-            this.telemetry.push({
-              ts: new Date().toISOString(),
-              endpoint: cacheKey,
-              status: 200,
-              latencyMs: Math.round(performance.now() - t0),
-              source: "STALE",
-            });
-            this._emit();
-            return stale;
+        let resp = null;
+        let lastErr = null;
+        const backoffs = [2400, 4600];
+        for (let attempt = 0; attempt <= backoffs.length; attempt++) {
+          try {
+            resp = await attemptFetch();
+            if (resp.status !== 429) break;
+            if (attempt < backoffs.length) {
+              await new Promise((r) => setTimeout(r, backoffs[attempt]));
+            }
+          } catch (netErr) {
+            lastErr = netErr;
+            if (attempt < backoffs.length) {
+              await new Promise((r) => setTimeout(r, backoffs[attempt]));
+            }
           }
+        }
+
+        if (!resp) {
+          const stale = returnStaleIfAny();
+          if (stale !== null) return stale;
+          this.errors++;
+          throw lastErr || new Error(`Network / CORS 429 from ${cacheKey}`);
+        }
+
+        if (resp.status === 429) {
+          const stale = returnStaleIfAny();
+          if (stale !== null) return stale;
           this.errors++;
           throw new Error("CoinGecko rate limit (HTTP 429) — wait a few seconds or add an optional CoinGecko API key in Tab 6.");
         }
         if (!resp.ok) {
+          const stale = returnStaleIfAny();
+          if (stale !== null) return stale;
           this.errors++;
           throw new Error(`HTTP ${resp.status} from ${cacheKey}`);
         }
@@ -220,6 +248,8 @@ export class CoinGeckoClient {
         this._emit();
         return data;
       } catch (err) {
+        const stale = returnStaleIfAny();
+        if (stale !== null) return stale;
         this.telemetry.push({
           ts: new Date().toISOString(),
           endpoint: cacheKey,
@@ -232,6 +262,10 @@ export class CoinGeckoClient {
         throw err;
       }
     });
+
+    this.inFlight.set(cacheKey, promise);
+    promise.finally(() => this.inFlight.delete(cacheKey));
+    return promise;
   }
 
   _onchainUrlAndHeaders(path) {
@@ -292,7 +326,7 @@ export class CoinGeckoClient {
     const csv = encodeURIComponent(clean.join(","));
     const path = `/networks/solana/pools/multi/${csv}?include=base_token,quote_token,dex`;
     const { url, headers } = this._onchainUrlAndHeaders(path);
-    return this._fetchJson(url, `onchain:solana:pools_multi:${clean.length}`, 120_000, headers);
+    return this._fetchJson(url, `onchain:solana:pools_multi:${clean.length}`, 300_000, headers);
   }
 
   async searchSolanaPools(query) {

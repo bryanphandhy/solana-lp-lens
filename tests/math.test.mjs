@@ -25,6 +25,8 @@ import {
 } from "../src/math/backtest.js";
 import { analyzeTokenizedStockSpreads, CURATED_STRESS_AND_RWA_POOLS } from "../src/math/rwa.js";
 import { computeWalletExitSummary } from "../src/math/wallet.js";
+import { analyzeTradeExecutionQuality } from "../src/math/execution.js";
+import { evaluateMarketAlerts } from "../src/math/alerts.js";
 import { normalizePoolsResponse } from "../src/api/coingecko.js";
 import { buildSolanaExecutionLinks, USDC_MINT, SOL_MINT } from "../src/api/solana.js";
 
@@ -399,4 +401,150 @@ test("analyzeTokenizedStockSpreads computes multi-issuer median consensus across
   assert.equal(out[0].refIssuerCount, 3);
   assert.ok(Math.abs(out[0].refPrice - 353.5) < 1e-9);
   assert.ok(out[0].refLabel.includes("Median of 3 issuers"));
+});
+
+test("analyzeTokenizedStockSpreads falls back seamlessly to live Jupiter Price v3 & equity feed when GeckoTerminal pools are empty", () => {
+  const nvdaSpec = CURATED_STRESS_AND_RWA_POOLS.find((x) => x.ticker === "NVDA");
+  const out = analyzeTokenizedStockSpreads({
+    solanaPools: [],
+    cgTokenizedStocks: [{ symbol: "nvdab", name: "NVIDIA bStocks", current_price: 127.5 }],
+    jupiterPriceMap: {
+      [nvdaSpec.mint]: { usdPrice: 128.1, liquidity: 2100000, stockData: { price: 127.6 } },
+    },
+    jupiterRoundTripBpsByMint: { [nvdaSpec.mint]: 4.0 },
+    poolFeeBps: 25,
+  });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].priceSource, "Jupiter Price v3 Live");
+  assert.equal(out[0].underlyingStockPrice, 127.6);
+  assert.ok(out[0].spreadBps > 40);
+  assert.equal(out[0].signal, "RICH_ARB");
+});
+
+test("analyzeTradeExecutionQuality computes exact BUY and SELL slippage signs against OHLCV candle midpoint", () => {
+  const ts = 1765684800; // 2025-12-14T04:00:00Z
+  const ohlcv = [[ts, 100, 102, 98, 100, 50000]]; // mid = 100.0
+  const trades = [
+    {
+      attributes: {
+        kind: "buy",
+        volume_in_usd: "1000",
+        price_to_in_usd: "101.0", // paid +1% worse than 100 mid -> +100 bps cost, $10 hidden cost
+        block_timestamp: new Date((ts + 600) * 1000).toISOString(),
+        tx_hash: "txBuy1",
+        tx_from_address: "WalletA",
+      },
+    },
+    {
+      attributes: {
+        kind: "sell",
+        volume_in_usd: "1000",
+        price_from_in_usd: "99.0", // sold -1% worse than 100 mid -> +100 bps cost, $10 hidden cost
+        block_timestamp: new Date((ts + 1200) * 1000).toISOString(),
+        tx_hash: "txSell1",
+        tx_from_address: "WalletB",
+      },
+    },
+  ];
+  const res = analyzeTradeExecutionQuality({ trades, ohlcv });
+  assert.equal(res.analyzedCount, 2);
+  assert.equal(res.matchedOhlcvCount, 2);
+  assert.ok(Math.abs(res.vwasBps - 100) < 1e-6);
+  assert.ok(Math.abs(res.totalHiddenCostUsd - 20) < 1e-6);
+  assert.equal(res.adverseCount, 2);
+});
+
+test("analyzeTradeExecutionQuality flags TOXIC FLOW and isolates walletFilter for per-wallet audits", () => {
+  const ts = 1765684800;
+  const ohlcv = [[ts, 10, 10, 10, 10, 10000]];
+  const trades = [
+    {
+      attributes: {
+        kind: "buy",
+        volume_in_usd: "2000",
+        price_to_in_usd: "10.35", // +350 bps adverse fill
+        block_timestamp: new Date((ts + 100) * 1000).toISOString(),
+        tx_hash: "txToxic",
+        tx_from_address: "TraderTarget",
+      },
+    },
+    {
+      attributes: {
+        kind: "buy",
+        volume_in_usd: "500",
+        price_to_in_usd: "9.98", // -20 bps price improvement
+        block_timestamp: new Date((ts + 200) * 1000).toISOString(),
+        tx_hash: "txOther",
+        tx_from_address: "OtherTrader",
+      },
+    },
+  ];
+  const allRes = analyzeTradeExecutionQuality({ trades, ohlcv });
+  assert.equal(allRes.grade, "TOXIC FLOW");
+
+  const scoped = analyzeTradeExecutionQuality({ trades, ohlcv, walletFilter: "TraderTarget" });
+  assert.equal(scoped.analyzedCount, 1);
+  assert.ok(Math.abs(scoped.vwasBps - 350) < 1e-6);
+  assert.ok(Math.abs(scoped.totalHiddenCostUsd - 70) < 1e-6);
+});
+
+test("analyzeTradeExecutionQuality falls back to VWAP when OHLCV absent and rejects absurd dust spikes", () => {
+  const trades = [
+    { attributes: { kind: "buy", volume_in_usd: "500", price_to_in_usd: "1.00", block_timestamp: "2026-12-14T05:00:00Z", tx_hash: "t1", tx_from_address: "W1" } },
+    { attributes: { kind: "sell", volume_in_usd: "500", price_from_in_usd: "1.00", block_timestamp: "2026-12-14T05:01:00Z", tx_hash: "t2", tx_from_address: "W2" } },
+    { attributes: { kind: "buy", volume_in_usd: "1", price_to_in_usd: "99.00", block_timestamp: "2026-12-14T05:02:00Z", tx_hash: "tSpike", tx_from_address: "W3" } },
+  ];
+  const res = analyzeTradeExecutionQuality({ trades, ohlcv: [] });
+  assert.equal(res.analyzedCount, 2);
+  assert.equal(res.matchedOhlcvCount, 0);
+  assert.equal(res.worstFills[0].refSource, "VWAP");
+});
+
+test("evaluateMarketAlerts triggers ACTIONABLE xStocks arb vs WATCH slippage trap and respects thresholds", () => {
+  const xRows = [
+    { xSymbol: "TSLAx", poolName: "TSLAx / USDC", dexName: "Raydium", refLabel: "3 issuers", spreadBps: 36.0, netArbEdgeBps: 7.5 },
+    { xSymbol: "NVDAx", poolName: "NVDAx / USDC", dexName: "Raydium", refLabel: "5 issuers", spreadBps: 18.0, netArbEdgeBps: -11.0 },
+    { xSymbol: "SPYx", poolName: "SPYx / USDC", dexName: "Raydium", refLabel: "Wrapped SP500", spreadBps: 4.0, netArbEdgeBps: -23.0 },
+  ];
+  const res = evaluateMarketAlerts({ xStockRows: xRows, fundingRows: [], spreadThresholdBps: 15 });
+  assert.equal(res.totalCount, 2);
+  assert.equal(res.alerts[0].asset, "TSLAx / USDC");
+  assert.equal(res.alerts[0].severity, "ACTIONABLE");
+  assert.equal(res.alerts[1].asset, "NVDAx / USDC");
+  assert.equal(res.alerts[1].severity, "WATCH");
+
+  const strict = evaluateMarketAlerts({ xStockRows: xRows, fundingRows: [], spreadThresholdBps: 40 });
+  assert.equal(strict.totalCount, 1); // TSLAx still triggers because netArbEdgeBps > 5
+});
+
+test("evaluateMarketAlerts detects CRITICAL extreme perpetual funding divergence with OI filter", () => {
+  const funding = [
+    { market: "Binance", symbol: "SOLUSDT", price: 180, funding_rate: 0.08, open_interest: 50000000 }, // +87.6% ann -> CRITICAL (>= 70%)
+    { market: "Bybit", symbol: "DUSTUSDT", price: 0.1, funding_rate: 0.5, open_interest: 5000 }, // ignored (<100k OI)
+  ];
+  const res = evaluateMarketAlerts({ xStockRows: [], fundingRows: funding, annFundingThresholdPct: 35, minOpenInterestUsd: 100000 });
+  assert.equal(res.totalCount, 1);
+  assert.equal(res.criticalCount, 1);
+  assert.equal(res.alerts[0].category, "FUNDING_DIVERGENCE");
+});
+
+test("evaluateMarketAlerts detects cross-venue BTC perpetual basis dispersion while rejecting stale outlier venues", () => {
+  const funding = [
+    { market: "Binance", symbol: "BTCUSDT", price: 95000, funding_rate: 0.01, open_interest: 9e8 },
+    { market: "Bybit", symbol: "BTCUSDT", price: 95150, funding_rate: 0.01, open_interest: 7e8 },
+    { market: "OKX", symbol: "BTC-USDT-SWAP", price: 95550, funding_rate: 0.01, open_interest: 6e8 }, // ~57.8 bps above Binance
+    { market: "BrokenFeed", symbol: "BTC-USD", price: 47000, funding_rate: 0.01, open_interest: 5e6 }, // >15% stale outlier -> rejected!
+  ];
+  const res = evaluateMarketAlerts({ xStockRows: [], fundingRows: funding, basisThresholdBps: 40, annFundingThresholdPct: 200 });
+  assert.equal(res.totalCount, 1);
+  assert.equal(res.alerts[0].category, "VENUE_BASIS");
+  assert.ok(!res.alerts[0].venue.includes("BrokenFeed"));
+  assert.ok(res.alerts[0].magnitude > 50 && res.alerts[0].magnitude < 80);
+});
+
+test("analyzeTradeExecutionQuality handles empty input cleanly without NaN", () => {
+  const res = analyzeTradeExecutionQuality({ trades: [], ohlcv: [] });
+  assert.equal(res.analyzedCount, 0);
+  assert.equal(res.grade, "NO DATA");
+  assert.equal(res.totalHiddenCostUsd, 0);
 });
