@@ -1,5 +1,5 @@
 /**
- * Pure Vector SVG Quantitative Charts for SolanaLP Lens (Zero External Chart Libraries).
+ * Pure Vector SVG Quantitative Charts for SolanaLP Lens v2.0 (Zero External Chart Libraries).
  */
 
 export function fmtUsd(v, compact = false) {
@@ -12,8 +12,7 @@ export function fmtUsd(v, compact = false) {
     if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
     if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
   }
-  if (abs >= 100) return `${sign}$${abs.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-  if (abs >= 1) return `${sign}$${abs.toFixed(3)}`;
+  if (abs >= 1) return `${sign}$${abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (abs >= 0.001) return `${sign}$${abs.toFixed(5)}`;
   if (abs === 0) return "$0.00";
   return `${sign}$${abs.toExponential(2)}`;
@@ -99,7 +98,7 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
   const wicks = series
     .map((s, i) => {
       const x = xAt(i).toFixed(1);
-      const clr = s.inRangeFrac > 0.5 ? "rgba(56,189,248,0.45)" : "rgba(245,158,11,0.55)";
+      const clr = s.inRangeFrac > 0.5 ? "rgba(56,189,248,0.45)" : "rgba(245,158,11,0.58)";
       return `<line x1="${x}" y1="${yAt(s.high).toFixed(1)}" x2="${x}" y2="${yAt(s.low).toFixed(1)}" stroke="${clr}" stroke-width="1.4" />`;
     })
     .join("");
@@ -116,12 +115,13 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
   const d0 = new Date(series[0].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
   const d1 = new Date(series[series.length - 1].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
 
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="OHLCV Price vs CLMM Range">
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg interactive-svg" data-chart="price" role="img" aria-label="OHLCV Price vs CLMM Range">
     ${ticks.join("")}
     ${rangeBand}
     <line x1="${pad.l}" y1="${entryY.toFixed(1)}" x2="${W - pad.r}" y2="${entryY.toFixed(1)}" stroke="rgba(167,139,250,0.55)" stroke-dasharray="2 3" />
     ${wicks}
     <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${polyline(closePts)}" />
+    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="rgba(226,232,240,0.5)" stroke-dasharray="2 2" visibility="hidden" />
     <text x="${pad.l}" y="${H - 6}" class="svg-axis">${d0} UTC</text>
     <text x="${W - pad.r}" y="${H - 6}" text-anchor="end" class="svg-axis">${d1} UTC</text>
   </svg>`;
@@ -132,14 +132,14 @@ export function renderEquityVsHodlChart(series) {
     return `<div class="chart-empty">No backtest series available.</div>`;
   }
   const W = 640;
-  const H = 230;
-  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const H = 236;
+  const pad = { l: 64, r: 16, t: 28, b: 26 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
   const vals = [...series.map((s) => s.lpNetUsd), ...series.map((s) => s.hodlUsd)];
   let yMin = Math.min(...vals) * 0.985;
-  let yMax = Math.max(...vals) * 1.015;
+  let yMax = Math.max(...vals) * 1.02;
   if (yMax <= yMin) {
     yMin -= 10;
     yMax += 10;
@@ -163,14 +163,62 @@ export function renderEquityVsHodlChart(series) {
   const last = series[series.length - 1];
   const lpColor = last.lpNetUsd >= last.hodlUsd ? "#10b981" : "#f59e0b";
 
-  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="LP Net Equity vs HODL">
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg interactive-svg" data-chart="equity" role="img" aria-label="LP Net Equity vs HODL">
     ${ticks.join("")}
     <path d="${areaPath(lpPts, pad.t + plotH)}" fill="${last.lpNetUsd >= last.hodlUsd ? "rgba(16,185,129,0.13)" : "rgba(245,158,11,0.12)"}" />
     <polyline fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
     <polyline fill="none" stroke="${lpColor}" stroke-width="2.3" points="${polyline(lpPts)}" />
-    <text x="${pad.l + 6}" y="${pad.t + 12}" class="svg-axis" fill="${lpColor}">— LP Net (${fmtUsd(last.lpNetUsd)})</text>
-    <text x="${pad.l + 175}" y="${pad.t + 12}" class="svg-axis" fill="#94a3b8">- - HODL (${fmtUsd(last.hodlUsd)})</text>
-    <text x="${W - pad.r}" y="${pad.t + 12}" text-anchor="end" class="svg-tag-green">Fees Earned: +${fmtUsd(last.cumFeesUsd)}</text>
+    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="rgba(226,232,240,0.5)" stroke-dasharray="2 2" visibility="hidden" />
+    <text x="${pad.l}" y="14" class="svg-axis" fill="${lpColor}">— LP Net (${fmtUsd(last.lpNetUsd)})</text>
+    <text x="${pad.l + 188}" y="14" class="svg-axis" fill="#94a3b8">- - HODL (${fmtUsd(last.hodlUsd)})</text>
+    <text x="${W - pad.r}" y="14" text-anchor="end" class="svg-tag-green">Fees Earned: +${fmtUsd(last.cumFeesUsd)}</text>
+  </svg>`;
+}
+
+export function renderRangeFrontierChart(rows) {
+  if (!rows || !rows.length) return `<div class="chart-empty">Computing frontier…</div>`;
+  const W = 310;
+  const H = 200;
+  const pad = { l: 48, r: 16, t: 18, b: 28 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const pnls = rows.map((r) => r.netPnlPct);
+  let yMin = Math.min(0, ...pnls);
+  let yMax = Math.max(0, ...pnls);
+  const span = Math.max(2, yMax - yMin);
+  yMin -= span * 0.12;
+  yMax += span * 0.15;
+
+  const yAt = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+  const zeroY = yAt(0);
+  const slotW = plotW / rows.length;
+  const barW = Math.max(14, slotW * 0.56);
+
+  const bars = rows
+    .map((r, i) => {
+      const cx = pad.l + i * slotW + slotW / 2;
+      const x = cx - barW / 2;
+      const yVal = yAt(r.netPnlPct);
+      const yTop = Math.min(yVal, zeroY);
+      const bh = Math.max(2, Math.abs(zeroY - yVal));
+      const fill = r.isBestNet ? "#38bdf8" : r.netPnlPct >= 0 ? "#10b981" : "#ef4444";
+      const lbl = r.isFullRange ? "Full" : `±${r.rangePct}`;
+      return `
+        <rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" opacity="${r.isBestNet ? "1" : "0.78"}" />
+        <text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" class="svg-axis" style="font-size:10px;">${lbl}</text>
+      `;
+    })
+    .join("");
+
+  const showZeroLbl = Math.abs(zeroY - (pad.t + plotH)) > 14 && Math.abs(zeroY - pad.t) > 14;
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Range Frontier Net Return">
+    <line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${W - pad.r}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.35)" />
+    ${showZeroLbl ? `<text x="${pad.l - 5}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" class="svg-axis">0%</text>` : ""}
+    <text x="${pad.l - 5}" y="${(pad.t + 6).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPct(yMax)}</text>
+    <text x="${pad.l - 5}" y="${(pad.t + plotH).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPct(yMin)}</text>
+    ${bars}
+    <text x="${W - pad.r}" y="${pad.t - 4}" text-anchor="end" class="svg-tag-green">Net PnL % (Blue = Optimal)</text>
   </svg>`;
 }
 
@@ -242,6 +290,37 @@ export function renderSlippageBars(points) {
         </div>
         <div class="slip-track"><div class="slip-fill ${cls}" style="width:${pctW.toFixed(1)}%"></div></div>
         <div class="slip-sub">Jupiter route: ${routes}</div>
+      </div>`;
+    })
+    .join("");
+}
+
+export function renderWalletHaircutBars(holdings = []) {
+  const nonZero = (holdings || []).filter((h) => h.paperUsd >= 0.5).slice(0, 6);
+  if (!nonZero.length) return `<div class="kpi-sub">Scan a Solana wallet to visualize liquidity haircuts.</div>`;
+  const maxBps = Math.max(100, ...nonZero.map((h) => Number(h.exitSlippageBps || 0)));
+  return nonZero
+    .map((h) => {
+      const bps = h.exitSlippageBps;
+      const pctW = bps != null ? Math.min(100, Math.max(3, (bps / maxBps) * 100)) : 100;
+      const cls =
+        h.liquidityStatus === "STABLE" || h.liquidityStatus === "LIQUID"
+          ? "bar-ok"
+          : h.liquidityStatus === "ELEVATED"
+          ? "bar-warn"
+          : "bar-bad";
+      const right =
+        h.liquidityStatus === "FROZEN"
+          ? "FROZEN (100% trapped)"
+          : bps != null
+          ? `${bps.toFixed(1)} bps (-${fmtUsd(h.haircutUsd)})`
+          : "No exit route";
+      return `<div class="slip-row">
+        <div class="slip-head">
+          <span><b>${h.symbol}</b> · Paper ${fmtUsd(h.paperUsd)}</span>
+          <span class="mono">${right}</span>
+        </div>
+        <div class="slip-track"><div class="slip-fill ${cls}" style="width:${pctW.toFixed(1)}%"></div></div>
       </div>`;
     })
     .join("");
