@@ -1,4 +1,4 @@
-name: Deploy SolanaLP Lens to GitHub Pages
+name: CI Tests, Screenshots & GitHub Pages
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -24,18 +24,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run Quantitative Math Unit Tests
+      - name: Run Quantitative Math Unit Tests (20 tests)
         run: npm test
       - name: Build Static Production Bundle
         run: npm run build
+      - name: Capture Live Production Screenshots (if missing)
+        if: "!hashFiles('docs/screenshots/01_survivorship_free_planner.png')"
+        run: |
+          python3 scripts/capture_screenshots.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/*.png
+          git diff --cached --quiet || (git commit -m "docs: add live production screenshots [skip ci]" && git push)
       - name: Configure Pages
+        id: pages
+        continue-on-error: true
         uses: actions/configure-pages@v5
         with:
           enablement: true
       - name: Upload dist artifact
+        if: steps.pages.outcome == 'success'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
+    outputs:
+      pages_ready: ${{ steps.pages.outcome }}
 
   deploy:
     environment:
@@ -43,6 +56,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     needs: build_and_test
+    if: needs.build_and_test.outputs.pages_ready == 'success'
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
