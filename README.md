@@ -5,6 +5,7 @@
 Built entirely from scratch for the **CoinGecko *Long Tail* Hackathon — Trading & Financial Markets Track** on Superteam Earn (December 2026).
 
 - **Live Web App (Moon Light Default + Moon Night Toggle):** https://bryanphandhy.github.io/solana-lp-lens/
+- **Demo Video (2m 13s HD on X):** https://x.com/BryanPhanMF/status/2132360532393079224
 - **Zero-Dependency Local Run:** `npm test && npm run dev` (Node.js >= 20, **0** external npm dependencies, **0** required API keys)
 - **Automated Quantitative Verification:** **28/28** pure deterministic math, execution-quality, alert & risk unit tests passing (`npm test`)
 
