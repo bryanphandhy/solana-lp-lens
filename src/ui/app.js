@@ -1,6 +1,3 @@
-/**
- * SolanaLP Lens v2.0 — Main Interactive Application Controller.
- */
 import { CoinGeckoClient, normalizePoolsResponse } from "../api/coingecko.js";
 import {
   auditSolanaWalletLive,
@@ -21,6 +18,7 @@ import { analyzeTokenizedStockSpreads, CURATED_STRESS_AND_RWA_POOLS } from "../m
 import { analyzeTradeFlow } from "../math/risk.js";
 import {
   fmtPct,
+  fmtPctArrow,
   fmtPrice,
   fmtUsd,
   renderEquityVsHodlChart,
@@ -32,6 +30,7 @@ import {
 } from "./charts.js";
 
 const DECISION_KEY = "solanalp_decision_log_v2";
+const THEME_KEY = "solanalp_moon_theme_v1";
 const FALLBACK_ACTIVE_TRADER = "ENXpm5APpJtv6pNbcSkYMnQLPETxEdXiqbgdja7jnq2x";
 
 const cg = new CoinGeckoClient();
@@ -70,7 +69,7 @@ function setStatus(msg) {
 }
 
 function updateTelemetryUI(snap) {
-  $("apiTierBadge").textContent = `CoinGecko: ${snap.tier.toUpperCase()}`;
+  $("apiTierBadge").textContent = snap.tier.toUpperCase();
   $("cacheBadge").textContent = `Cache: ${snap.cacheHits} hits (${snap.hitRatePct.toFixed(0)}%) · ${snap.liveRequests} live`;
   const rows = snap.recent || [];
   $("telemetryTableWrap").innerHTML = rows.length
@@ -129,17 +128,20 @@ function renderDecisionLog() {
         )
         .join("") +
       `</tbody></table>`
-    : `<div class="kpi-sub">No logged positions yet. Click <b>Save to Decision Log</b> in Tab 1 to record an auditable position evaluation.</div>`;
+    : `<div class="kpi-sub">No logged positions yet. Click <b>Save to Log</b> in Tab 1 to record an auditable position evaluation.</div>`;
 }
 
 function renderActiveBanner() {
   const p = state.activePool;
   if (!p) return;
   const links = buildSolanaExecutionLinks(p, state.depositUsd);
+  if ($("ribbonPoolName")) $("ribbonPoolName").textContent = p.name;
+  if ($("ribbonPoolTvl")) $("ribbonPoolTvl").textContent = fmtUsd(p.tvlUsd, true);
+  if ($("ribbonPoolVol")) $("ribbonPoolVol").textContent = fmtUsd(p.vol24hUsd, true);
   $("activePoolTitle").innerHTML = `
     <span>${esc(p.name)}</span>
     <span class="pill violet">${esc(p.dexName)}</span>
-    <span class="pill ${p.priceChange24h >= 0 ? "ok" : "bad"}">24h ${fmtPct(p.priceChange24h)}</span>
+    <span class="pill ${p.priceChange24h >= 0 ? "ok" : "bad"}">24h ${fmtPctArrow(p.priceChange24h)}</span>
   `;
   $("activePoolMeta").innerHTML = `
     <span>Base Price: <b class="mono">${fmtPrice(p.basePriceUsd)}</b></span>
@@ -238,7 +240,7 @@ function renderPoolTable(title) {
           <td class="mono">${fmtUsd(p.vol24hUsd, true)}</td>
           <td class="mono"><b>${p.volToTvl.toFixed(2)}x</b></td>
           <td class="mono pos">${estApr.toFixed(1)}%</td>
-          <td class="mono ${p.priceChange24h >= 0 ? "pos" : "neg"}">${fmtPct(p.priceChange24h)}</td>
+          <td class="mono ${p.priceChange24h >= 0 ? "pos" : "neg"}">${fmtPctArrow(p.priceChange24h)}</td>
         </tr>`;
       })
       .join("") +
@@ -262,7 +264,7 @@ function attachChartHover(containerId, series) {
   if (!svg || !tip || !series || series.length < 2) return;
 
   const guide = svg.querySelector(".hover-guide");
-  const padL = 64;
+  const padL = 66;
   const padR = 16;
   const W = 640;
   const plotW = W - padL - padR;
@@ -282,7 +284,7 @@ function attachChartHover(containerId, series) {
     }
     const tsStr = new Date(pt.ts * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
     tip.innerHTML = `
-      <div class="mono" style="color:#7dd3fc;margin-bottom:3px;">${esc(tsStr)}</div>
+      <div class="mono" style="color:var(--cg-success);margin-bottom:3px;">${esc(tsStr)}</div>
       <div>Close: <b class="mono">${fmtPrice(pt.close)}</b> · In-Range: <b class="mono">${(pt.inRangeFrac * 100).toFixed(0)}%</b></div>
       <div>LP Net: <b class="mono">${fmtUsd(pt.lpNetUsd)}</b> vs HODL: <b class="mono">${fmtUsd(pt.hodlUsd)}</b></div>
       <div>Cum. Fees: <b class="mono pos">+${fmtUsd(pt.cumFeesUsd)}</b> · IL: <b class="mono neg">${fmtPct(pt.ilPct)}</b></div>
@@ -314,9 +316,9 @@ function renderFrontierSection() {
     f.rows
       .map((r) => {
         const badge = r.isBestNet
-          ? `<span class="pill cyan">BEST NET</span>`
+          ? `<span class="pill ok">BEST NET</span>`
           : r.isBestRiskAdj
-          ? `<span class="pill ok">BEST RISK</span>`
+          ? `<span class="pill cyan">BEST RISK</span>`
           : r.inRangePct < 40
           ? `<span class="pill bad">OUT-RANGE</span>`
           : `<span class="pill">BALANCED</span>`;
@@ -403,12 +405,12 @@ function recomputeAndRenderBacktest() {
     <div class="card">
       <h3>Net LP PnL (${bt.assumptions.elapsedDays.toFixed(1)}d)</h3>
       <div class="kpi-val ${s.netPnlUsd >= 0 ? "pos" : "neg"}">${fmtUsd(s.netPnlUsd)}</div>
-      <div class="kpi-sub">${fmtPct(s.netPnlPct)} · Final ${fmtUsd(s.finalLpNetUsd)}</div>
+      <div class="kpi-sub"><span class="${s.netPnlPct >= 0 ? "pos" : "neg"}">${fmtPctArrow(s.netPnlPct)}</span> · Final ${fmtUsd(s.finalLpNetUsd)}</div>
     </div>
     <div class="card">
       <h3>Alpha vs HODL (Same Deposit)</h3>
       <div class="kpi-val ${s.alphaVsHodlUsd >= 0 ? "pos" : "neg"}">${fmtUsd(s.alphaVsHodlUsd)}</div>
-      <div class="kpi-sub">HODL: ${fmtUsd(s.hodlPnlUsd)} (${fmtPct(s.hodlPnlPct)})</div>
+      <div class="kpi-sub">HODL: ${fmtUsd(s.hodlPnlUsd)} (${fmtPctArrow(s.hodlPnlPct)})</div>
     </div>
     <div class="card">
       <h3>Gross Fee Income / Est. APR</h3>
@@ -825,8 +827,8 @@ async function loadMacroTab() {
           <td><b>${esc(c.symbol?.toUpperCase())}</b> <span class="kpi-sub">${esc(c.name)}</span></td>
           <td><span class="pill ${c._cat === "RWA" ? "cyan" : "violet"}">${esc(c._cat)}</span></td>
           <td class="mono">${fmtPrice(c.current_price)}</td>
-          <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_24h || 0)}</td>
-          <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_7d_in_currency || 0)}</td>
+          <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_24h || 0)}</td>
+          <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPctArrow(c.price_change_percentage_7d_in_currency || 0)}</td>
           <td class="mono">${fmtUsd(c.total_volume, true)}</td>
         </tr>`
         )
@@ -1098,9 +1100,27 @@ function wireEvents() {
     cg.clearCache();
     setStatus("Cleared CoinGecko local cache.");
   });
+
+  $("btnThemeToggle")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    applyTheme(cur === "light" ? "dark" : "light");
+  });
+}
+
+function applyTheme(mode) {
+  const theme = mode === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", theme);
+  if ($("themeIcon")) $("themeIcon").textContent = theme === "light" ? "🌙" : "☀";
+  if ($("themeLabel")) $("themeLabel").textContent = theme === "light" ? "Moon Night" : "Moon Light";
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {}
 }
 
 async function bootstrap() {
+  const qs = new URLSearchParams(window.location.search || "");
+  const savedTheme = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })();
+  applyTheme(qs.get("theme") === "light" ? "light" : qs.get("theme") === "dark" ? "dark" : savedTheme || "dark");
   wireEvents();
   renderDecisionLog();
   renderStressPresets();

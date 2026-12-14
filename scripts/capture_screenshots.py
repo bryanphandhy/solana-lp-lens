@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """
-Zero-dependency Headless Chromium Screenshot Generator for SolanaLP Lens.
-Uses Python 3 stdlib only (RFC 6455 WebSocket + Chrome DevTools Protocol) to capture
-4 live production screenshots into docs/screenshots/ directly from ./dist.
+Zero-dependency Headless Chromium Screenshot Generator for SolanaLP Lens v2.0
+(CoinGecko Moon Design System — captures 2 Moon Night Dark + 2 Moon Light Mode shots).
 """
 import base64
 import functools
@@ -165,8 +164,7 @@ def main():
         cdp.send("Page.navigate", {"url": f"http://127.0.0.1:{port}/"})
 
         for _ in range(35):
-            ok = cdp.eval("document.querySelectorAll('#frontierTableWrap tbody tr').length >= 7")
-            if ok:
+            if cdp.eval("document.querySelectorAll('#frontierTableWrap tbody tr').length >= 7"):
                 break
             time.sleep(0.8)
         time.sleep(1.5)
@@ -184,6 +182,9 @@ def main():
             time.sleep(0.8)
         time.sleep(0.6)
         cdp.snap(OUT_DIR / "03_wallet_exit_liquidity_audit.png")
+
+        cdp.eval("document.getElementById('btnThemeToggle')?.click()")
+        time.sleep(0.4)
 
         cdp.eval("document.querySelector('.nav-tabs button[data-tab=\"macro\"]').click()")
         for _ in range(30):
@@ -205,7 +206,7 @@ def main():
         time.sleep(1.0)
         cdp.snap(OUT_DIR / "01_survivorship_free_planner.png")
         cdp.close()
-        print("Captured 4 live production screenshots cleanly.")
+        print("Captured 4 CoinGecko Moon Dark + Light production screenshots cleanly.")
     finally:
         proc.terminate()
         try:

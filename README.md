@@ -22,18 +22,20 @@ Long-tail Solana DEX pools on **Raydium CLMM, Orca Whirlpools, Meteora DLMM, and
 
 ---
 
-## Screenshots (Live Production Data)
+## Screenshots (Live Production Data — CoinGecko Moon Light & Moon Night Dark)
 
-### 1. Survivorship-Free 180-Day Real-OHLCV Backtester (`MELANIA / USDC`, `68/100 HIGH RISK`)
+Built with the **CoinGecko Moon Design System** (Gecko Green `#4BCC00` / `#00A83E`, Moon Night `#0D1217` & Moon Light `#FFFFFF` live toggle, Top Market Stats Ribbon, Inter + JetBrains Mono `tabular-nums`, and CoinGecko `▲`/`▼` directional indicators):
+
+### 1. Survivorship-Free 180-Day Real-OHLCV Backtester (`MELANIA / USDC`, `68/100 HIGH RISK` — Moon Light Mode)
 ![Survivorship-Free Real-OHLCV Backtester](./docs/screenshots/01_survivorship_free_planner.png)
 
-### 2. 7-Band Optimal CLMM Range Frontier & Auto-Rebalance Whipsaw Drag
+### 2. 7-Band Optimal CLMM Range Frontier & Auto-Rebalance Whipsaw Drag (Moon Night Dark Mode)
 ![Optimal CLMM Range Frontier & Rebalance Drag](./docs/screenshots/02_range_frontier_rebalance.png)
 
-### 3. Live Solana Mainnet Wallet Exit-Liquidity & Hidden Slippage Audit
+### 3. Live Solana Mainnet Wallet Exit-Liquidity & Hidden Slippage Audit (Moon Night Dark Mode)
 ![Live Solana Wallet Exit-Liquidity Audit](./docs/screenshots/03_wallet_exit_liquidity_audit.png)
 
-### 4. Live Solana Tokenized Stocks (`xStocks`) Multi-Issuer Spread vs Jupiter Slippage & Perpetual Funding
+### 4. Live Solana Tokenized Stocks (`xStocks`) Multi-Issuer Spread vs Jupiter Slippage & Perpetual Funding (Moon Light Mode)
 ![Solana xStocks Arbitrage & CoinGecko Funding Monitor](./docs/screenshots/04_xstocks_arb_funding.png)
 
 ---

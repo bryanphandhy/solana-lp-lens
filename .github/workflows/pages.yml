@@ -28,14 +28,13 @@ jobs:
         run: npm test
       - name: Build Static Production Bundle
         run: npm run build
-      - name: Capture Live Production Screenshots (if missing)
-        if: "!hashFiles('docs/screenshots/01_survivorship_free_planner.png')"
+      - name: Capture Live Production Screenshots (Moon Night & Moon Light)
         run: |
           python3 scripts/capture_screenshots.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/screenshots/*.png
-          git diff --cached --quiet || (git commit -m "docs: add live production screenshots [skip ci]" && git push)
+          git diff --cached --quiet || (git commit -m "docs: refresh CoinGecko Moon live screenshots [skip ci]" && git push)
       - name: Configure Pages
         id: pages
         continue-on-error: true
