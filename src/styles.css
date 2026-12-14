@@ -76,6 +76,7 @@ a:hover { text-decoration: underline; }
 .banner-meta b { color: var(--text); }
 
 .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 11px; margin-bottom: 14px; }
+.card .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
 .card h3 { margin: 0 0 7px 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.055em; color: var(--muted); }
 .kpi-val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }

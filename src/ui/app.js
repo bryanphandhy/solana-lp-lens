@@ -1,5 +1,7 @@
 /**
  * SolanaLP Lens — Main Interactive Application Controller.
+ * Orchestrates live CoinGecko Onchain + v3 APIs, Jupiter Swap v1 / Token v2 audits,
+ * CLMM Real-OHLCV Backtester, Decision Log, and JSON/CSV exports.
  */
 import { CoinGeckoClient, normalizePoolsResponse } from "../api/coingecko.js";
 import {
@@ -439,18 +441,14 @@ async function loadPoolsFeed(mode, value = "") {
 async function loadMacroTab() {
   if (state.macroLoaded) return;
   state.macroLoaded = true;
-  try {
-    const [deriv, solEco, rwa] = await Promise.allSettled([
-      cg.getDerivativesTickers(),
-      cg.getSolanaEcosystemMarkets(),
-      cg.getRwaMarkets(),
-    ]);
 
-    if (deriv.status === "fulfilled" && Array.isArray(deriv.value)) {
-      const interesting = deriv.value
+  cg.getDerivativesTickers()
+    .then((val) => {
+      if (!Array.isArray(val)) return;
+      const interesting = val
         .filter((d) => Number(d.open_interest || 0) > 100000 && d.funding_rate != null)
         .sort((a, b) => Math.abs(Number(b.funding_rate || 0)) - Math.abs(Number(a.funding_rate || 0)))
-        .slice(0, 18);
+        .slice(0, 16);
       $("fundingTableWrap").innerHTML =
         `<table><thead><tr><th>Venue</th><th>Symbol</th><th>Price</th><th>Funding (8h)</th><th>Ann. Funding</th><th>Basis</th><th>Open Interest</th></tr></thead><tbody>` +
         interesting
@@ -470,33 +468,51 @@ async function loadMacroTab() {
           })
           .join("") +
         `</tbody></table>`;
-    }
+    })
+    .catch((err) => {
+      $("fundingTableWrap").innerHTML = `<div class="kpi-sub">Derivatives feed note: ${esc(err.message)}</div>`;
+    });
 
+  const renderMarkets = (rwaList, solList) => {
     const combined = [
-      ...((rwa.status === "fulfilled" && Array.isArray(rwa.value) ? rwa.value : []).map((x) => ({ ...x, _cat: "RWA" }))),
-      ...((solEco.status === "fulfilled" && Array.isArray(solEco.value) ? solEco.value : []).slice(0, 12).map((x) => ({ ...x, _cat: "Solana" }))),
+      ...(rwaList || []).slice(0, 8).map((x) => ({ ...x, _cat: "RWA" })),
+      ...(solList || []).slice(0, 10).map((x) => ({ ...x, _cat: "Solana" })),
     ];
-    if (combined.length) {
-      $("rwaTableWrap").innerHTML =
-        `<table><thead><tr><th>Asset</th><th>Bucket</th><th>Spot Price</th><th>24h Δ</th><th>7d Δ</th><th>24h Volume</th><th>MCap</th></tr></thead><tbody>` +
-        combined
-          .map(
-            (c) => `<tr>
-            <td><b>${esc(c.symbol?.toUpperCase())}</b> <span class="kpi-sub">${esc(c.name)}</span></td>
-            <td><span class="pill ${c._cat === "RWA" ? "cyan" : "violet"}">${esc(c._cat)}</span></td>
-            <td class="mono">${fmtPrice(c.current_price)}</td>
-            <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_24h || 0)}</td>
-            <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_7d_in_currency || 0)}</td>
-            <td class="mono">${fmtUsd(c.total_volume, true)}</td>
-            <td class="mono">${fmtUsd(c.market_cap, true)}</td>
-          </tr>`
-          )
-          .join("") +
-        `</tbody></table>`;
-    }
-  } catch (err) {
-    $("fundingTableWrap").innerHTML = `<div class="kpi-sub">Macro feed note: ${esc(err.message)}</div>`;
-  }
+    if (!combined.length) return;
+    $("rwaTableWrap").innerHTML =
+      `<table><thead><tr><th>Asset</th><th>Bucket</th><th>Spot Price</th><th>24h Δ</th><th>7d Δ</th><th>24h Volume</th><th>MCap</th></tr></thead><tbody>` +
+      combined
+        .map(
+          (c) => `<tr>
+          <td><b>${esc(c.symbol?.toUpperCase())}</b> <span class="kpi-sub">${esc(c.name)}</span></td>
+          <td><span class="pill ${c._cat === "RWA" ? "cyan" : "violet"}">${esc(c._cat)}</span></td>
+          <td class="mono">${fmtPrice(c.current_price)}</td>
+          <td class="mono ${(c.price_change_percentage_24h || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_24h || 0)}</td>
+          <td class="mono ${(c.price_change_percentage_7d_in_currency || 0) >= 0 ? "pos" : "neg"}">${fmtPct(c.price_change_percentage_7d_in_currency || 0)}</td>
+          <td class="mono">${fmtUsd(c.total_volume, true)}</td>
+          <td class="mono">${fmtUsd(c.market_cap, true)}</td>
+        </tr>`
+        )
+        .join("") +
+      `</tbody></table>`;
+  };
+
+  let rwaData = [];
+  let solData = [];
+  cg.getRwaMarkets()
+    .then((v) => {
+      if (Array.isArray(v)) rwaData = v;
+      renderMarkets(rwaData, solData);
+    })
+    .catch(() => {});
+  cg.getSolanaEcosystemMarkets()
+    .then((v) => {
+      if (Array.isArray(v)) solData = v;
+      renderMarkets(rwaData, solData);
+    })
+    .catch((err) => {
+      if (!rwaData.length) $("rwaTableWrap").innerHTML = `<div class="kpi-sub">Markets feed note: ${esc(err.message)}</div>`;
+    });
 }
 
 function switchTab(tabId) {
@@ -690,6 +706,7 @@ function wireEvents() {
   });
 }
 
+// Bootstrap
 wireEvents();
 renderDecisionLog();
 updateTelemetryUI(cg.getTelemetry());
