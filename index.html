@@ -1,46 +1,76 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SolanaLP Lens — CLMM Backtester, Range Frontier, Wallet Exit Audit &amp; xStocks Terminal</title>
-  <meta name="description" content="Survivorship-free Solana CLMM LP planner, multi-band range optimizer, live Jupiter execution slippage & wallet exit-liquidity auditor, and Tokenized Stocks (xStocks) spread monitor powered by CoinGecko API." />
+  <title>SolanaLP Lens — CoinGecko-Powered CLMM Backtester, Range Frontier, Wallet Exit Audit &amp; xStocks</title>
+  <meta name="description" content="Survivorship-free Solana CLMM LP planner, 7-band optimal range frontier, live Jupiter execution slippage & wallet exit-liquidity auditor, and Tokenized Stocks (xStocks) spread monitor powered by CoinGecko API." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand-wrap">
-      <div class="logo-mark">SL</div>
-      <div>
-        <div class="brand-title">SolanaLP Lens <span class="pill cyan" style="font-size:10px;padding:2px 7px;margin-left:4px;">v2.0</span></div>
-        <div class="brand-sub">Solana CLMM Range Optimizer · Survivorship-Free Backtester · Wallet Exit Audit · xStocks RWA</div>
+  <div class="stats-ribbon">
+    <div class="stats-ribbon-inner">
+      <div class="ribbon-metrics">
+        <span class="ribbon-item">Network: <b>Solana Mainnet</b></span>
+        <span class="ribbon-sep">·</span>
+        <span class="ribbon-item">Active Pool: <b id="ribbonPoolName" class="mono">Loading…</b></span>
+        <span class="ribbon-sep">·</span>
+        <span class="ribbon-item">TVL: <b id="ribbonPoolTvl" class="mono">—</b></span>
+        <span class="ribbon-sep">·</span>
+        <span class="ribbon-item">24h Vol: <b id="ribbonPoolVol" class="mono">—</b></span>
+        <span class="ribbon-sep">·</span>
+        <span class="ribbon-item">API: <b id="apiTierBadge" class="cg-accent">PUBLIC</b></span>
+        <span class="ribbon-sep">·</span>
+        <span class="ribbon-item"><span id="cacheBadge" class="mono">Cache: 0 hits</span></span>
+      </div>
+      <div class="ribbon-right">
+        <a class="cg-powered-link" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">
+          <span class="cg-dot"></span>Data powered by CoinGecko
+        </a>
+        <button id="btnThemeToggle" class="theme-toggle" type="button" title="Toggle CoinGecko Moon Light / Moon Night Dark Mode" aria-label="Toggle Light and Dark theme">
+          <span id="themeIcon">☀</span> <span id="themeLabel">Light</span>
+        </button>
       </div>
     </div>
-    <div class="top-badges">
-      <a class="pill ok" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener" title="Crypto Price &amp; Market Data via CoinGecko">Powered by CoinGecko</a>
-      <span id="apiTierBadge" class="pill cyan">CoinGecko: PUBLIC</span>
-      <span id="cacheBadge" class="pill">Cache: 0 hits</span>
-      <button id="btnShareLink" class="btn sm" type="button" title="Copy shareable link to exact pool &amp; parameters">Share Analysis</button>
-      <button id="connectWalletBtn" class="btn primary" type="button">Connect Solana Wallet</button>
+  </div>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <div class="logo-mark" aria-hidden="true">SL</div>
+        <div>
+          <div class="brand-title">SolanaLP Lens <span class="ver-badge">v2.0</span></div>
+          <div class="brand-sub">CLMM Range Frontier · Survivorship-Free Backtester · Wallet Exit Audit · xStocks RWA</div>
+        </div>
+      </div>
+      <div class="top-badges">
+        <span id="walletBadge" class="mono wallet-pill">Read-Only Mode</span>
+        <button id="btnShareLink" class="btn" type="button" title="Copy shareable link to exact pool &amp; parameters">Share Analysis</button>
+        <button id="connectWalletBtn" class="btn primary" type="button">Connect Solana Wallet</button>
+      </div>
     </div>
   </header>
 
   <nav class="nav-tabs" aria-label="Primary Views">
-    <button class="active" data-tab="planner" type="button">1. LP Planner &amp; Frontier</button>
-    <button data-tab="discover" type="button">2. Pools &amp; Crash Lab</button>
-    <button data-tab="execution" type="button">3. Slippage &amp; Rug Audit</button>
-    <button data-tab="wallet" type="button">4. Wallet Exit Audit</button>
-    <button data-tab="macro" type="button">5. xStocks &amp; Funding</button>
-    <button data-tab="ledger" type="button">6. Ledger &amp; API</button>
+    <div class="nav-tabs-inner">
+      <button class="active" data-tab="planner" type="button">1. LP Planner &amp; Frontier</button>
+      <button data-tab="discover" type="button">2. Pools &amp; Crash Lab</button>
+      <button data-tab="execution" type="button">3. Slippage &amp; Rug Audit</button>
+      <button data-tab="wallet" type="button">4. Wallet Exit Audit</button>
+      <button data-tab="macro" type="button">5. xStocks &amp; Funding</button>
+      <button data-tab="ledger" type="button">6. Ledger &amp; API</button>
+    </div>
   </nav>
 
   <main class="container">
     <div class="status-bar">
       <span id="statusText">Bootstrapping live Solana pools from CoinGecko Onchain API...</span>
-      <span id="walletBadge" class="mono">Wallet: Read-Only Mode</span>
+      <span class="mono status-hint">20/20 Math Tests · Zero Bundled Keys</span>
     </div>
 
-    <!-- Active Pool Banner -->
     <section id="activeBanner" class="banner">
       <div>
         <div class="banner-pool" id="activePoolTitle">Loading live Solana pool…</div>
@@ -49,17 +79,15 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;" id="activePoolActions"></div>
     </section>
 
-    <!-- TAB 1: LP PLANNER & RANGE FRONTIER OPTIMIZER -->
     <section id="tab-planner" class="tab-panel active">
       <div class="kpi-grid" id="plannerKpis"></div>
 
       <div class="two-col">
-        <!-- Left Controls -->
         <aside class="card">
           <h3>CLMM Position Parameters</h3>
 
           <div class="ctrl-group">
-            <label><span>Deposit Size (USD)</span><b id="lblDeposit" class="mono">$2,000</b></label>
+            <label><span>Deposit Size (USD)</span><b id="lblDeposit" class="mono">$2,000.00</b></label>
             <input id="inpDeposit" type="number" min="50" max="5000000" step="100" value="2000" />
           </div>
 
@@ -103,25 +131,24 @@
             <input id="inpSlip" type="number" min="0" max="2000" step="5" value="25" />
           </div>
 
-          <div class="card" style="background:#0a101f;margin-bottom:12px;">
+          <div class="subcard" style="margin-bottom:11px;">
             <h3>Transparent Model Assumptions</h3>
             <div id="assumptionsBox" class="kpi-sub"></div>
           </div>
 
-          <div class="card" style="background:#0a101f;margin-bottom:12px;">
+          <div class="subcard" style="margin-bottom:12px;">
             <h3>Auto-Rebalance Whipsaw Drag</h3>
             <div id="rebalanceDragBox" class="kpi-sub">Computing dynamic rebalance cost…</div>
           </div>
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="btnLogDecision" class="btn primary" type="button">Save to Decision Log</button>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;">
+            <button id="btnLogDecision" class="btn primary" type="button">Save to Log</button>
             <button id="btnExportJson" class="btn" type="button">JSON</button>
             <button id="btnExportCsv" class="btn" type="button">CSV</button>
             <button id="btnExportMd" class="btn" type="button">MD Report</button>
           </div>
         </aside>
 
-        <!-- Right Charts + Frontier Optimizer -->
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div class="charts-grid">
             <div class="card">
@@ -165,7 +192,6 @@
       </div>
     </section>
 
-    <!-- TAB 2: POOLS & SURVIVORSHIP-FREE CRASH STRESS LAB -->
     <section id="tab-discover" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -203,7 +229,6 @@
       </div>
     </section>
 
-    <!-- TAB 3: SLIPPAGE, RUG AUDIT & SOLANA EXECUTION / BLINKS -->
     <section id="tab-execution" class="tab-panel">
       <div class="charts-grid" style="margin-bottom:14px;">
         <div class="card">
@@ -246,12 +271,11 @@
       </div>
     </section>
 
-    <!-- TAB 4: LIVE SOLANA WALLET EXIT-LIQUIDITY & HIDDEN SLIPPAGE AUDIT -->
     <section id="tab-wallet" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
           <h3>Live Solana Wallet Exit-Liquidity &amp; Hidden Slippage Auditor</h3>
-          <span class="source-tag">Jupiter Ultra Balances + Price v3 + Swap v1 + Solana Mainnet RPC</span>
+          <span class="source-tag">Jupiter Ultra Balances + Price v3 + Swap v1 + Solana RPC</span>
         </div>
         <div class="kpi-sub" style="margin-bottom:10px;">
           Paper portfolio value lies on illiquid long-tail Solana tokens. Paste any Solana wallet (or connect Phantom/Solflare) to measure <b>Paper NAV vs. True Executable USDC Exit Value</b> after live Jupiter DEX routing impact &amp; freeze-authority checks.
@@ -288,7 +312,6 @@
       </div>
     </section>
 
-    <!-- TAB 5: SOLANA xSTOCKS PREMIUM-VS-SLIPPAGE ARB & FUNDING/BASIS MONITOR -->
     <section id="tab-macro" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -296,7 +319,7 @@
           <span class="source-tag">CoinGecko Onchain + v3 Tokenized Stocks + Jupiter v1</span>
         </div>
         <div class="kpi-sub" style="margin-bottom:10px;">
-          Compares live <b>Raydium CLMM xStock pool prices</b> on Solana against <b>CoinGecko global tokenized-stock peers (bStocks / global spot)</b> and deducts live Jupiter $2,500 round-trip slippage + 25 bps pool fee to separate real arb from slippage traps.
+          Compares live <b>Raydium CLMM xStock pool prices</b> on Solana against a <b>CoinGecko multi-issuer median consensus</b> (bStocks, Ondo, Coinbase, Robinhood) and deducts live Jupiter $2,500 round-trip slippage + 25 bps pool fee to separate real arb from slippage traps.
         </div>
         <div class="table-wrap" id="xStocksArbWrap"><div class="kpi-sub">Open this tab to load live Solana xStocks spread analysis…</div></div>
       </div>
@@ -319,7 +342,6 @@
       </div>
     </section>
 
-    <!-- TAB 6: DECISION LOG, MATH TRANSPARENCY & API TELEMETRY -->
     <section id="tab-ledger" class="tab-panel">
       <div class="charts-grid" style="margin-bottom:14px;">
         <div class="card">

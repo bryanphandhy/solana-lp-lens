@@ -1,7 +1,3 @@
-/**
- * Pure Vector SVG Quantitative Charts for SolanaLP Lens v2.0 (Zero External Chart Libraries).
- */
-
 export function fmtUsd(v, compact = false) {
   const n = Number(v);
   if (!Number.isFinite(n)) return "—";
@@ -34,6 +30,13 @@ export function fmtPct(v, signed = true) {
   return `${sign}${n.toFixed(2)}%`;
 }
 
+export function fmtPctArrow(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  if (Math.abs(n) < 0.005) return "0.00%";
+  return `${n > 0 ? "▲" : "▼"} ${Math.abs(n).toFixed(2)}%`;
+}
+
 function polyline(pts) {
   return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 }
@@ -55,7 +58,7 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
   }
   const W = 640;
   const H = 230;
-  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const pad = { l: 66, r: 16, t: 18, b: 28 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
@@ -76,6 +79,8 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
 
   const closePts = series.map((s, i) => [xAt(i), yAt(s.close)]);
   const entryY = yAt(series[0].open);
+  const isUp = series[series.length - 1].close >= series[0].open;
+  const lineStroke = isUp ? "var(--chart-price)" : "var(--cg-red)";
 
   let rangeBand = "";
   if (!isFullRange) {
@@ -83,9 +88,9 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
     const yLo = Math.max(pad.t, Math.min(pad.t + plotH, yAt(pLower)));
     const tightBand = Math.abs(yLo - yHi) < 22;
     rangeBand = `
-      <rect x="${pad.l}" y="${yHi.toFixed(1)}" width="${plotW}" height="${Math.max(2, yLo - yHi).toFixed(1)}" fill="rgba(16,185,129,0.14)" />
-      <line x1="${pad.l}" y1="${yHi.toFixed(1)}" x2="${W - pad.r}" y2="${yHi.toFixed(1)}" stroke="#10b981" stroke-width="1.2" stroke-dasharray="4 3" />
-      <line x1="${pad.l}" y1="${yLo.toFixed(1)}" x2="${W - pad.r}" y2="${yLo.toFixed(1)}" stroke="#10b981" stroke-width="1.2" stroke-dasharray="4 3" />
+      <rect x="${pad.l}" y="${yHi.toFixed(1)}" width="${plotW}" height="${Math.max(2, yLo - yHi).toFixed(1)}" fill="var(--chart-band-fill)" />
+      <line x1="${pad.l}" y1="${yHi.toFixed(1)}" x2="${W - pad.r}" y2="${yHi.toFixed(1)}" stroke="var(--chart-band-stroke)" stroke-width="1.2" stroke-dasharray="4 3" />
+      <line x1="${pad.l}" y1="${yLo.toFixed(1)}" x2="${W - pad.r}" y2="${yLo.toFixed(1)}" stroke="var(--chart-band-stroke)" stroke-width="1.2" stroke-dasharray="4 3" />
       ${
         tightBand
           ? `<text x="${W - pad.r - 4}" y="${Math.max(pad.t + 12, yHi - 5).toFixed(1)}" text-anchor="end" class="svg-tag-green">Range ${fmtPrice(pLower)}–${fmtPrice(pUpper)}</text>`
@@ -98,7 +103,7 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
   const wicks = series
     .map((s, i) => {
       const x = xAt(i).toFixed(1);
-      const clr = s.inRangeFrac > 0.5 ? "rgba(56,189,248,0.45)" : "rgba(245,158,11,0.58)";
+      const clr = s.inRangeFrac > 0.5 ? "var(--chart-wick-in)" : "var(--chart-wick-out)";
       return `<line x1="${x}" y1="${yAt(s.high).toFixed(1)}" x2="${x}" y2="${yAt(s.low).toFixed(1)}" stroke="${clr}" stroke-width="1.4" />`;
     })
     .join("");
@@ -107,7 +112,7 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
     const val = yMin + (yMax - yMin) * t;
     const y = yAt(val).toFixed(1);
     return `
-      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="var(--chart-grid)" />
       <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPrice(val)}</text>
     `;
   });
@@ -118,10 +123,10 @@ export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
   return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg interactive-svg" data-chart="price" role="img" aria-label="OHLCV Price vs CLMM Range">
     ${ticks.join("")}
     ${rangeBand}
-    <line x1="${pad.l}" y1="${entryY.toFixed(1)}" x2="${W - pad.r}" y2="${entryY.toFixed(1)}" stroke="rgba(167,139,250,0.55)" stroke-dasharray="2 3" />
+    <line x1="${pad.l}" y1="${entryY.toFixed(1)}" x2="${W - pad.r}" y2="${entryY.toFixed(1)}" stroke="var(--chart-hodl)" stroke-opacity="0.55" stroke-dasharray="2 3" />
     ${wicks}
-    <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${polyline(closePts)}" />
-    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="rgba(226,232,240,0.5)" stroke-dasharray="2 2" visibility="hidden" />
+    <polyline fill="none" stroke="${lineStroke}" stroke-width="2.1" points="${polyline(closePts)}" />
+    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="var(--chart-axis)" stroke-dasharray="2 2" visibility="hidden" />
     <text x="${pad.l}" y="${H - 6}" class="svg-axis">${d0} UTC</text>
     <text x="${W - pad.r}" y="${H - 6}" text-anchor="end" class="svg-axis">${d1} UTC</text>
   </svg>`;
@@ -133,7 +138,7 @@ export function renderEquityVsHodlChart(series) {
   }
   const W = 640;
   const H = 236;
-  const pad = { l: 64, r: 16, t: 28, b: 26 };
+  const pad = { l: 66, r: 16, t: 28, b: 26 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
@@ -155,22 +160,24 @@ export function renderEquityVsHodlChart(series) {
     const val = yMin + (yMax - yMin) * t;
     const y = yAt(val).toFixed(1);
     return `
-      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="var(--chart-grid)" />
       <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtUsd(val)}</text>
     `;
   });
 
   const last = series[series.length - 1];
-  const lpColor = last.lpNetUsd >= last.hodlUsd ? "#10b981" : "#f59e0b";
+  const beating = last.lpNetUsd >= last.hodlUsd;
+  const lpColor = beating ? "var(--chart-price)" : "var(--cg-red)";
+  const areaFill = beating ? "var(--chart-area-pos)" : "var(--chart-area-neg)";
 
   return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg interactive-svg" data-chart="equity" role="img" aria-label="LP Net Equity vs HODL">
     ${ticks.join("")}
-    <path d="${areaPath(lpPts, pad.t + plotH)}" fill="${last.lpNetUsd >= last.hodlUsd ? "rgba(16,185,129,0.13)" : "rgba(245,158,11,0.12)"}" />
-    <polyline fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
+    <path d="${areaPath(lpPts, pad.t + plotH)}" fill="${areaFill}" />
+    <polyline fill="none" stroke="var(--chart-hodl)" stroke-width="1.8" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
     <polyline fill="none" stroke="${lpColor}" stroke-width="2.3" points="${polyline(lpPts)}" />
-    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="rgba(226,232,240,0.5)" stroke-dasharray="2 2" visibility="hidden" />
-    <text x="${pad.l}" y="14" class="svg-axis" fill="${lpColor}">— LP Net (${fmtUsd(last.lpNetUsd)})</text>
-    <text x="${pad.l + 188}" y="14" class="svg-axis" fill="#94a3b8">- - HODL (${fmtUsd(last.hodlUsd)})</text>
+    <line class="hover-guide" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="var(--chart-axis)" stroke-dasharray="2 2" visibility="hidden" />
+    <text x="${pad.l}" y="14" class="svg-axis" style="fill:${lpColor};font-weight:700;">— LP Net (${fmtUsd(last.lpNetUsd)})</text>
+    <text x="${pad.l + 190}" y="14" class="svg-axis">- - HODL (${fmtUsd(last.hodlUsd)})</text>
     <text x="${W - pad.r}" y="14" text-anchor="end" class="svg-tag-green">Fees Earned: +${fmtUsd(last.cumFeesUsd)}</text>
   </svg>`;
 }
@@ -179,7 +186,7 @@ export function renderRangeFrontierChart(rows) {
   if (!rows || !rows.length) return `<div class="chart-empty">Computing frontier…</div>`;
   const W = 310;
   const H = 200;
-  const pad = { l: 48, r: 16, t: 18, b: 28 };
+  const pad = { l: 50, r: 16, t: 18, b: 28 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
@@ -202,10 +209,10 @@ export function renderRangeFrontierChart(rows) {
       const yVal = yAt(r.netPnlPct);
       const yTop = Math.min(yVal, zeroY);
       const bh = Math.max(2, Math.abs(zeroY - yVal));
-      const fill = r.isBestNet ? "#38bdf8" : r.netPnlPct >= 0 ? "#10b981" : "#ef4444";
+      const fill = r.isBestNet ? "var(--cg-green)" : r.netPnlPct >= 0 ? "var(--cg-success)" : "var(--cg-red)";
       const lbl = r.isFullRange ? "Full" : `±${r.rangePct}`;
       return `
-        <rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" opacity="${r.isBestNet ? "1" : "0.78"}" />
+        <rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="3" fill="${fill}" opacity="${r.isBestNet ? "1" : "0.72"}" />
         <text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" class="svg-axis" style="font-size:10px;">${lbl}</text>
       `;
     })
@@ -213,12 +220,12 @@ export function renderRangeFrontierChart(rows) {
 
   const showZeroLbl = Math.abs(zeroY - (pad.t + plotH)) > 14 && Math.abs(zeroY - pad.t) > 14;
   return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Range Frontier Net Return">
-    <line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${W - pad.r}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.35)" />
+    <line x1="${pad.l}" y1="${zeroY.toFixed(1)}" x2="${W - pad.r}" y2="${zeroY.toFixed(1)}" stroke="var(--chart-axis)" stroke-opacity="0.45" />
     ${showZeroLbl ? `<text x="${pad.l - 5}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" class="svg-axis">0%</text>` : ""}
     <text x="${pad.l - 5}" y="${(pad.t + 6).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPct(yMax)}</text>
     <text x="${pad.l - 5}" y="${(pad.t + plotH).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPct(yMin)}</text>
     ${bars}
-    <text x="${W - pad.r}" y="${pad.t - 4}" text-anchor="end" class="svg-tag-green">Net PnL % (Blue = Optimal)</text>
+    <text x="${W - pad.r}" y="${pad.t - 4}" text-anchor="end" class="svg-tag-green">Net PnL % (Green = Optimal)</text>
   </svg>`;
 }
 
@@ -228,7 +235,7 @@ export function renderPayoffIlChart(curve, pos) {
   }
   const W = 640;
   const H = 210;
-  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const pad = { l: 66, r: 16, t: 18, b: 28 };
   const plotW = W - pad.l - pad.r;
   const plotH = H - pad.t - pad.b;
 
@@ -249,14 +256,14 @@ export function renderPayoffIlChart(curve, pos) {
   if (pos && !pos.isFullRange) {
     const mLo = Math.max(minM, Math.min(maxM, pos.pLower / pos.p0));
     const mHi = Math.max(minM, Math.min(maxM, pos.pUpper / pos.p0));
-    band = `<rect x="${xAt(mLo).toFixed(1)}" y="${pad.t}" width="${Math.max(2, xAt(mHi) - xAt(mLo)).toFixed(1)}" height="${plotH}" fill="rgba(16,185,129,0.10)" />`;
+    band = `<rect x="${xAt(mLo).toFixed(1)}" y="${pad.t}" width="${Math.max(2, xAt(mHi) - xAt(mLo)).toFixed(1)}" height="${plotH}" fill="var(--chart-band-fill)" />`;
   }
 
   const ticks = [0, 0.5, 1].map((t) => {
     const val = yMin + (yMax - yMin) * t;
     const y = yAt(val).toFixed(1);
     return `
-      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="var(--chart-grid)" />
       <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtUsd(val)}</text>
     `;
   });
@@ -264,9 +271,9 @@ export function renderPayoffIlChart(curve, pos) {
   return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="CLMM Payoff vs Price Shock">
     ${ticks.join("")}
     ${band}
-    <line x1="${xEntry.toFixed(1)}" y1="${pad.t}" x2="${xEntry.toFixed(1)}" y2="${pad.t + plotH}" stroke="rgba(167,139,250,0.6)" stroke-dasharray="3 3" />
-    <polyline fill="none" stroke="#94a3b8" stroke-width="1.7" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
-    <polyline fill="none" stroke="#a78bfa" stroke-width="2.2" points="${polyline(lpPts)}" />
+    <line x1="${xEntry.toFixed(1)}" y1="${pad.t}" x2="${xEntry.toFixed(1)}" y2="${pad.t + plotH}" stroke="var(--chart-band-stroke)" stroke-opacity="0.65" stroke-dasharray="3 3" />
+    <polyline fill="none" stroke="var(--chart-hodl)" stroke-width="1.7" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
+    <polyline fill="none" stroke="var(--chart-price)" stroke-width="2.2" points="${polyline(lpPts)}" />
     <text x="${pad.l}" y="${H - 6}" class="svg-axis">-75% Shock</text>
     <text x="${xEntry.toFixed(1)}" y="${H - 6}" text-anchor="middle" class="svg-axis">Entry (0%)</text>
     <text x="${W - pad.r}" y="${H - 6}" text-anchor="end" class="svg-axis">+175% Shock</text>
