@@ -1,5 +1,10 @@
 /**
- * Real-OHLCV Solana Concentrated LP Backtester (Zero Survivorship Bias).
+ * Real-OHLCV Solana Concentrated LP Backtester (Zero Survivorship Bias),
+ * Multi-Band CLMM Range Frontier Optimizer, and Dynamic Rebalance Drag Simulator.
+ *
+ * Consumes chronological CoinGecko / GeckoTerminal OHLCV arrays:
+ *   [timestampSec, open, high, low, close, volumeUsd]
+ * and explicitly deducts entry/exit slippage + Solana tx/priority costs alongside every result.
  */
 import { candleInRangeFraction, evaluateClmmAtPrice, initClmmPosition } from "./clmm.js";
 import { computeMaxDrawdownPct, computeReturnRiskMetrics, evaluatePositionRisk } from "./risk.js";
@@ -45,6 +50,7 @@ export function runLpBacktest({
   candles,
   depositUsd = 2000,
   poolTvlUsd = 250000,
+  volToTvl = null,
   feeRate = 0.0025,
   lowerPct = 20,
   upperPct = 20,
@@ -145,6 +151,8 @@ export function runLpBacktest({
     depositUsd,
     inRangePct,
     annualizedVolPct: marketRisk.annualizedVolPct,
+    lpMaxDrawdownPct,
+    volToTvl,
     roundTripSlippageBps,
     tokenAudit,
     tradeFlow,
@@ -198,5 +206,139 @@ export function runLpBacktest({
     marketRisk,
     risk,
     series,
+  };
+}
+
+export function optimizeRangeFrontier(baseParams, candidates = [5, 10, 15, 25, 40, 60, "full"]) {
+  const rows = [];
+  for (const cand of candidates) {
+    const isFull = cand === "full";
+    const pct = isFull ? 100 : Number(cand);
+    const bt = runLpBacktest({
+      ...baseParams,
+      lowerPct: pct,
+      upperPct: pct,
+      isFullRange: isFull,
+    });
+    if (!bt.ok) continue;
+    const s = bt.summary;
+    const ddFloor = Math.max(1.0, s.lpMaxDrawdownPct);
+    const riskAdjustedScore = s.netPnlPct / ddFloor;
+    rows.push({
+      key: isFull ? "full" : String(pct),
+      label: isFull ? "Full (x*y=k)" : `±${pct}%`,
+      isFullRange: isFull,
+      rangePct: pct,
+      capitalEfficiency: bt.position.capitalEfficiency,
+      inRangePct: s.inRangePct,
+      cumFeesUsd: s.cumFeesUsd,
+      ilUsd: s.ilUsd,
+      netPnlUsd: s.netPnlUsd,
+      netPnlPct: s.netPnlPct,
+      alphaVsHodlUsd: s.alphaVsHodlUsd,
+      lpMaxDrawdownPct: s.lpMaxDrawdownPct,
+      riskScore: bt.risk.score,
+      riskAdjustedScore,
+    });
+  }
+
+  if (!rows.length) {
+    return { ok: false, rows: [], bestNetKey: null, bestRiskAdjKey: null };
+  }
+
+  let bestNet = rows[0];
+  let bestRiskAdj = rows[0];
+  for (const r of rows) {
+    if (r.netPnlUsd > bestNet.netPnlUsd) bestNet = r;
+    if (r.riskAdjustedScore > bestRiskAdj.riskAdjustedScore) bestRiskAdj = r;
+  }
+
+  return {
+    ok: true,
+    rows: rows.map((r) => ({
+      ...r,
+      isBestNet: r.key === bestNet.key,
+      isBestRiskAdj: r.key === bestRiskAdj.key,
+    })),
+    bestNetKey: bestNet.key,
+    bestRiskAdjKey: bestRiskAdj.key,
+  };
+}
+
+export function simulateRebalanceDrag({
+  candles,
+  depositUsd = 2000,
+  poolTvlUsd = 250000,
+  feeRate = 0.0025,
+  rangePct = 20,
+  slippageBps = 25,
+  solanaTxFeeUsd = 0.35,
+  isFullRange = false,
+}) {
+  const norm = normalizeOhlcv(candles);
+  if (norm.length < 2) {
+    return { ok: false, error: "Need >= 2 candles." };
+  }
+  if (isFullRange) {
+    return {
+      ok: true,
+      rebalanceCount: 0,
+      rebalanceCostsUsd: 0,
+      activeCumFeesUsd: 0,
+      activeFinalEquityUsd: depositUsd,
+      note: "Full-range (x*y=k) never exits bounds — zero rebalance drag.",
+    };
+  }
+
+  const effectiveTvl = Math.max(poolTvlUsd || 0, depositUsd * 2, 1000);
+  const entrySlip = (depositUsd * Math.max(0, slippageBps)) / 10000;
+  let equity = Math.max(1, depositUsd - entrySlip - solanaTxFeeUsd);
+
+  const buildBand = (centerPrice, eqUsd) => {
+    const pLo = Math.max(centerPrice * 1e-6, centerPrice * (1 - Math.abs(rangePct) / 100));
+    const pHi = centerPrice * (1 + Math.abs(rangePct) / 100);
+    return initClmmPosition({ depositUsd: eqUsd, p0: centerPrice, pLower: pLo, pUpper: pHi, isFullRange: false });
+  };
+
+  let pos = buildBand(norm[0].open, equity);
+  let rebalanceCount = 0;
+  let rebalanceCostsUsd = entrySlip + solanaTxFeeUsd;
+  let activeCumFeesUsd = 0;
+
+  for (let i = 0; i < norm.length; i++) {
+    const c = norm[i];
+    const frac = candleInRangeFraction(c.low, c.high, pos.pLower, pos.pUpper, false);
+    const rawShare = pos.depositUsd / (effectiveTvl + pos.depositUsd);
+    const boost = Math.min(3.5, Math.sqrt(pos.capitalEfficiency));
+    const effShare = Math.min(0.85, rawShare * boost);
+    const fee = c.volumeUsd * feeRate * frac * effShare;
+    activeCumFeesUsd += fee;
+
+    const ev = evaluateClmmAtPrice(pos, c.close);
+    equity = ev.lpValueUsd + fee;
+
+    if (!ev.inRange && i < norm.length - 1 && equity > 1) {
+      const swapNotional = equity * 0.5;
+      const rebalSlip = (swapNotional * Math.max(0, slippageBps)) / 10000;
+      const stepCost = rebalSlip + solanaTxFeeUsd;
+      rebalanceCostsUsd += stepCost;
+      rebalanceCount++;
+      equity = Math.max(0.5, equity - stepCost);
+      pos = buildBand(c.close, equity);
+    }
+  }
+
+  const exitSlip = (equity * Math.max(0, slippageBps)) / 10000;
+  rebalanceCostsUsd += exitSlip;
+  const activeFinalEquityUsd = Math.max(0, equity - exitSlip);
+
+  return {
+    ok: true,
+    rebalanceCount,
+    rebalanceCostsUsd,
+    activeCumFeesUsd,
+    activeFinalEquityUsd,
+    activeNetPnlUsd: activeFinalEquityUsd - depositUsd,
+    activeNetPnlPct: ((activeFinalEquityUsd - depositUsd) / depositUsd) * 100,
   };
 }

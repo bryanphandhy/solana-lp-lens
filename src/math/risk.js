@@ -163,6 +163,8 @@ export function evaluatePositionRisk({
   depositUsd = 1000,
   inRangePct = 100,
   annualizedVolPct = 0,
+  lpMaxDrawdownPct = 0,
+  volToTvl = null,
   roundTripSlippageBps = null,
   tokenAudit = null,
   tradeFlow = null,
@@ -197,6 +199,19 @@ export function evaluatePositionRisk({
   } else if (annualizedVolPct > 110) {
     score += 9;
     flags.push({ severity: "MED", code: "HIGH_VOLATILITY", text: `Elevated realized volatility (${annualizedVolPct.toFixed(0)}% ann.).` });
+  }
+
+  if (typeof lpMaxDrawdownPct === "number" && lpMaxDrawdownPct >= 40) {
+    score += 24;
+    flags.push({ severity: "HIGH", code: "SEVERE_DRAWDOWN", text: `LP position experienced -${lpMaxDrawdownPct.toFixed(1)}% historical drawdown on real CoinGecko OHLCV — high capital impairment risk.` });
+  } else if (typeof lpMaxDrawdownPct === "number" && lpMaxDrawdownPct >= 22) {
+    score += 12;
+    flags.push({ severity: "MED", code: "ELEVATED_DRAWDOWN", text: `Historical LP drawdown reached -${lpMaxDrawdownPct.toFixed(1)}% over the tested window.` });
+  }
+
+  if (typeof volToTvl === "number" && volToTvl < 0.02) {
+    score += 14;
+    flags.push({ severity: "MED", code: "STAGNANT_VOLUME", text: `24h Vol/TVL ratio is near zero (${volToTvl.toFixed(3)}x) — fee yield is insufficient to offset impermanent loss.` });
   }
 
   if (typeof roundTripSlippageBps === "number" && roundTripSlippageBps > 150) {
