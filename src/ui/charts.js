@@ -1,0 +1,248 @@
+/**
+ * Pure Vector SVG Quantitative Charts for SolanaLP Lens (Zero External Chart Libraries).
+ */
+
+export function fmtUsd(v, compact = false) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (compact) {
+    if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+  }
+  if (abs >= 100) return `${sign}$${abs.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (abs >= 1) return `${sign}$${abs.toFixed(3)}`;
+  if (abs >= 0.001) return `${sign}$${abs.toFixed(5)}`;
+  if (abs === 0) return "$0.00";
+  return `${sign}$${abs.toExponential(2)}`;
+}
+
+export function fmtPrice(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 100) return `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (n >= 1) return `$${n.toFixed(4)}`;
+  if (n >= 0.0001) return `$${n.toFixed(6)}`;
+  return `$${n.toExponential(3)}`;
+}
+
+export function fmtPct(v, signed = true) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "—";
+  const sign = signed && n > 0 ? "+" : "";
+  return `${sign}${n.toFixed(2)}%`;
+}
+
+function polyline(pts) {
+  return pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+}
+
+function areaPath(pts, baseY) {
+  if (!pts.length) return "";
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  return (
+    `M ${first[0].toFixed(1)} ${baseY.toFixed(1)} ` +
+    pts.map(([x, y]) => `L ${x.toFixed(1)} ${y.toFixed(1)}`).join(" ") +
+    ` L ${last[0].toFixed(1)} ${baseY.toFixed(1)} Z`
+  );
+}
+
+export function renderPriceRangeChart(series, pLower, pUpper, isFullRange) {
+  if (!series || series.length < 2) {
+    return `<div class="chart-empty">Select a Solana pool to load real CoinGecko OHLCV history.</div>`;
+  }
+  const W = 640;
+  const H = 230;
+  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const lows = series.map((s) => s.low);
+  const highs = series.map((s) => s.high);
+  let yMin = Math.min(...lows);
+  let yMax = Math.max(...highs);
+  if (!isFullRange && Number.isFinite(pLower) && Number.isFinite(pUpper)) {
+    yMin = Math.min(yMin, pLower * 0.96);
+    yMax = Math.max(yMax, pUpper * 1.04);
+  }
+  if (yMax <= yMin) {
+    yMin *= 0.9;
+    yMax *= 1.1;
+  }
+  const xAt = (i) => pad.l + (i / (series.length - 1)) * plotW;
+  const yAt = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+  const closePts = series.map((s, i) => [xAt(i), yAt(s.close)]);
+  const entryY = yAt(series[0].open);
+
+  let rangeBand = "";
+  if (!isFullRange) {
+    const yHi = Math.max(pad.t, Math.min(pad.t + plotH, yAt(pUpper)));
+    const yLo = Math.max(pad.t, Math.min(pad.t + plotH, yAt(pLower)));
+    const tightBand = Math.abs(yLo - yHi) < 22;
+    rangeBand = `
+      <rect x="${pad.l}" y="${yHi.toFixed(1)}" width="${plotW}" height="${Math.max(2, yLo - yHi).toFixed(1)}" fill="rgba(16,185,129,0.14)" />
+      <line x1="${pad.l}" y1="${yHi.toFixed(1)}" x2="${W - pad.r}" y2="${yHi.toFixed(1)}" stroke="#10b981" stroke-width="1.2" stroke-dasharray="4 3" />
+      <line x1="${pad.l}" y1="${yLo.toFixed(1)}" x2="${W - pad.r}" y2="${yLo.toFixed(1)}" stroke="#10b981" stroke-width="1.2" stroke-dasharray="4 3" />
+      ${
+        tightBand
+          ? `<text x="${W - pad.r - 4}" y="${Math.max(pad.t + 12, yHi - 5).toFixed(1)}" text-anchor="end" class="svg-tag-green">Range ${fmtPrice(pLower)}–${fmtPrice(pUpper)}</text>`
+          : `<text x="${W - pad.r - 4}" y="${Math.max(pad.t + 11, yHi - 4).toFixed(1)}" text-anchor="end" class="svg-tag-green">Upper ${fmtPrice(pUpper)}</text>
+             <text x="${W - pad.r - 4}" y="${Math.min(H - pad.b - 4, yLo + 12).toFixed(1)}" text-anchor="end" class="svg-tag-green">Lower ${fmtPrice(pLower)}</text>`
+      }
+    `;
+  }
+
+  const wicks = series
+    .map((s, i) => {
+      const x = xAt(i).toFixed(1);
+      const clr = s.inRangeFrac > 0.5 ? "rgba(56,189,248,0.45)" : "rgba(245,158,11,0.55)";
+      return `<line x1="${x}" y1="${yAt(s.high).toFixed(1)}" x2="${x}" y2="${yAt(s.low).toFixed(1)}" stroke="${clr}" stroke-width="1.4" />`;
+    })
+    .join("");
+
+  const ticks = [0, 0.33, 0.66, 1].map((t) => {
+    const val = yMin + (yMax - yMin) * t;
+    const y = yAt(val).toFixed(1);
+    return `
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtPrice(val)}</text>
+    `;
+  });
+
+  const d0 = new Date(series[0].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
+  const d1 = new Date(series[series.length - 1].ts * 1000).toISOString().slice(5, 16).replace("T", " ");
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="OHLCV Price vs CLMM Range">
+    ${ticks.join("")}
+    ${rangeBand}
+    <line x1="${pad.l}" y1="${entryY.toFixed(1)}" x2="${W - pad.r}" y2="${entryY.toFixed(1)}" stroke="rgba(167,139,250,0.55)" stroke-dasharray="2 3" />
+    ${wicks}
+    <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${polyline(closePts)}" />
+    <text x="${pad.l}" y="${H - 6}" class="svg-axis">${d0} UTC</text>
+    <text x="${W - pad.r}" y="${H - 6}" text-anchor="end" class="svg-axis">${d1} UTC</text>
+  </svg>`;
+}
+
+export function renderEquityVsHodlChart(series) {
+  if (!series || series.length < 2) {
+    return `<div class="chart-empty">No backtest series available.</div>`;
+  }
+  const W = 640;
+  const H = 230;
+  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const vals = [...series.map((s) => s.lpNetUsd), ...series.map((s) => s.hodlUsd)];
+  let yMin = Math.min(...vals) * 0.985;
+  let yMax = Math.max(...vals) * 1.015;
+  if (yMax <= yMin) {
+    yMin -= 10;
+    yMax += 10;
+  }
+
+  const xAt = (i) => pad.l + (i / (series.length - 1)) * plotW;
+  const yAt = (v) => pad.t + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
+
+  const lpPts = series.map((s, i) => [xAt(i), yAt(s.lpNetUsd)]);
+  const hodlPts = series.map((s, i) => [xAt(i), yAt(s.hodlUsd)]);
+
+  const ticks = [0, 0.33, 0.66, 1].map((t) => {
+    const val = yMin + (yMax - yMin) * t;
+    const y = yAt(val).toFixed(1);
+    return `
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtUsd(val)}</text>
+    `;
+  });
+
+  const last = series[series.length - 1];
+  const lpColor = last.lpNetUsd >= last.hodlUsd ? "#10b981" : "#f59e0b";
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="LP Net Equity vs HODL">
+    ${ticks.join("")}
+    <path d="${areaPath(lpPts, pad.t + plotH)}" fill="${last.lpNetUsd >= last.hodlUsd ? "rgba(16,185,129,0.13)" : "rgba(245,158,11,0.12)"}" />
+    <polyline fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
+    <polyline fill="none" stroke="${lpColor}" stroke-width="2.3" points="${polyline(lpPts)}" />
+    <text x="${pad.l + 6}" y="${pad.t + 12}" class="svg-axis" fill="${lpColor}">— LP Net (${fmtUsd(last.lpNetUsd)})</text>
+    <text x="${pad.l + 175}" y="${pad.t + 12}" class="svg-axis" fill="#94a3b8">- - HODL (${fmtUsd(last.hodlUsd)})</text>
+    <text x="${W - pad.r}" y="${pad.t + 12}" text-anchor="end" class="svg-tag-green">Fees Earned: +${fmtUsd(last.cumFeesUsd)}</text>
+  </svg>`;
+}
+
+export function renderPayoffIlChart(curve, pos) {
+  if (!curve || curve.length < 2) {
+    return `<div class="chart-empty">Payoff curve pending.</div>`;
+  }
+  const W = 640;
+  const H = 210;
+  const pad = { l: 64, r: 16, t: 18, b: 28 };
+  const plotW = W - pad.l - pad.r;
+  const plotH = H - pad.t - pad.b;
+
+  const vals = [...curve.map((c) => c.lpNetUsd), ...curve.map((c) => c.hodlUsd)];
+  const yMin = Math.min(...vals) * 0.95;
+  const yMax = Math.max(...vals) * 1.05;
+  const minM = curve[0].mult;
+  const maxM = curve[curve.length - 1].mult;
+
+  const xAt = (m) => pad.l + ((m - minM) / (maxM - minM)) * plotW;
+  const yAt = (v) => pad.t + plotH - ((v - yMin) / Math.max(1e-9, yMax - yMin)) * plotH;
+
+  const lpPts = curve.map((c) => [xAt(c.mult), yAt(c.lpNetUsd)]);
+  const hodlPts = curve.map((c) => [xAt(c.mult), yAt(c.hodlUsd)]);
+  const xEntry = xAt(1.0);
+
+  let band = "";
+  if (pos && !pos.isFullRange) {
+    const mLo = Math.max(minM, Math.min(maxM, pos.pLower / pos.p0));
+    const mHi = Math.max(minM, Math.min(maxM, pos.pUpper / pos.p0));
+    band = `<rect x="${xAt(mLo).toFixed(1)}" y="${pad.t}" width="${Math.max(2, xAt(mHi) - xAt(mLo)).toFixed(1)}" height="${plotH}" fill="rgba(16,185,129,0.10)" />`;
+  }
+
+  const ticks = [0, 0.5, 1].map((t) => {
+    const val = yMin + (yMax - yMin) * t;
+    const y = yAt(val).toFixed(1);
+    return `
+      <line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="rgba(148,163,184,0.12)" />
+      <text x="${pad.l - 6}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" class="svg-axis">${fmtUsd(val)}</text>
+    `;
+  });
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="CLMM Payoff vs Price Shock">
+    ${ticks.join("")}
+    ${band}
+    <line x1="${xEntry.toFixed(1)}" y1="${pad.t}" x2="${xEntry.toFixed(1)}" y2="${pad.t + plotH}" stroke="rgba(167,139,250,0.6)" stroke-dasharray="3 3" />
+    <polyline fill="none" stroke="#94a3b8" stroke-width="1.7" stroke-dasharray="5 3" points="${polyline(hodlPts)}" />
+    <polyline fill="none" stroke="#a78bfa" stroke-width="2.2" points="${polyline(lpPts)}" />
+    <text x="${pad.l}" y="${H - 6}" class="svg-axis">-75% Shock</text>
+    <text x="${xEntry.toFixed(1)}" y="${H - 6}" text-anchor="middle" class="svg-axis">Entry (0%)</text>
+    <text x="${W - pad.r}" y="${H - 6}" text-anchor="end" class="svg-axis">+175% Shock</text>
+  </svg>`;
+}
+
+export function renderSlippageBars(points) {
+  if (!points || !points.length) return `<div class="chart-empty">No Jupiter slippage data yet.</div>`;
+  const maxBps = Math.max(50, ...points.map((p) => Number(p.priceImpactBps || 0)));
+  return points
+    .map((p) => {
+      const bps = p.priceImpactBps;
+      const pctW = bps != null ? Math.min(100, Math.max(3, (bps / maxBps) * 100)) : 0;
+      const cls = bps == null ? "bar-muted" : bps <= 30 ? "bar-ok" : bps <= 120 ? "bar-warn" : "bar-bad";
+      const label = bps != null ? `${bps.toFixed(1)} bps (${(bps / 100).toFixed(2)}%)` : p.error || "No route";
+      const routes = (p.routeLabels || []).slice(0, 3).join(" → ") || "—";
+      return `<div class="slip-row">
+        <div class="slip-head">
+          <span><b>${fmtUsd(p.usd)}</b> USDC swap</span>
+          <span class="mono">${label}</span>
+        </div>
+        <div class="slip-track"><div class="slip-fill ${cls}" style="width:${pctW.toFixed(1)}%"></div></div>
+        <div class="slip-sub">Jupiter route: ${routes}</div>
+      </div>`;
+    })
+    .join("");
+}
