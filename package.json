@@ -1,0 +1,29 @@
+{
+  "name": "solana-lp-lens",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Solana Concentrated LP Planner, Real-OHLCV Impermanent Loss Backtester, Jupiter Slippage Curve & Risk Terminal powered by CoinGecko API.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "solana",
+    "coingecko",
+    "geckoterminal",
+    "defi",
+    "clmm",
+    "impermanent-loss",
+    "jupiter",
+    "raydium",
+    "orca",
+    "meteora",
+    "backtester"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

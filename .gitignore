@@ -1,0 +1,25 @@
+# Superteam Studio Hardened Public Repo .gitignore
+.env
+.env.*
+!.env.example
+wallet.json
+keypair.json
+id.json
+dpapi_vault.json
+cookies.json
+api_key.json
+*.pem
+*.key
+*.sqlite
+*.db
+node_modules/
+.next/
+.turbo/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+Thumbs.db
