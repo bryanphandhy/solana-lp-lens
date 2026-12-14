@@ -16,9 +16,17 @@ import {
   evaluatePositionRisk,
   percentile,
 } from "../src/math/risk.js";
-import { inferPoolFeeRate, normalizeOhlcv, runLpBacktest } from "../src/math/backtest.js";
+import {
+  inferPoolFeeRate,
+  normalizeOhlcv,
+  optimizeRangeFrontier,
+  runLpBacktest,
+  simulateRebalanceDrag,
+} from "../src/math/backtest.js";
+import { analyzeTokenizedStockSpreads, CURATED_STRESS_AND_RWA_POOLS } from "../src/math/rwa.js";
+import { computeWalletExitSummary } from "../src/math/wallet.js";
 import { normalizePoolsResponse } from "../src/api/coingecko.js";
-import { buildSolanaExecutionLinks } from "../src/api/solana.js";
+import { buildSolanaExecutionLinks, USDC_MINT, SOL_MINT } from "../src/api/solana.js";
 
 test("fullRangeIL matches exact analytical Uniswap v2 formula", () => {
   assert.ok(Math.abs(fullRangeIL(1.0)) < 1e-12);
@@ -189,4 +197,206 @@ test("CoinGecko JSON:API pool normalizer & Solana execution links work cleanly",
   const b = rangeBoundsFromPct(100, 15, 25);
   assert.equal(b.pLower, 85);
   assert.equal(b.pUpper, 125);
+  assert.ok(links.blinkActionUrl.includes("dial.to/?action=solana-action:"));
+});
+
+test("optimizeRangeFrontier sweeps all 7 bands with monotonic efficiency and identifies Pareto winners", () => {
+  const baseTs = 1797000000;
+  const candles = [];
+  for (let i = 0; i < 96; i++) {
+    const o = 100 * (1 + 0.14 * Math.sin(i / 5));
+    const c = 100 * (1 + 0.14 * Math.sin((i + 1) / 5));
+    candles.push([baseTs + i * 3600, o, Math.max(o, c) * 1.02, Math.min(o, c) * 0.98, c, 120000]);
+  }
+  const opt = optimizeRangeFrontier({
+    candles,
+    depositUsd: 3000,
+    poolTvlUsd: 300000,
+    feeRate: 0.0025,
+    entrySlippageBps: 20,
+    exitSlippageBps: 20,
+    solanaTxFeeUsd: 0.35,
+  });
+  assert.equal(opt.ok, true);
+  assert.equal(opt.rows.length, 7);
+  assert.ok(opt.rows[0].capitalEfficiency > opt.rows[3].capitalEfficiency);
+  assert.ok(opt.rows[3].capitalEfficiency > opt.rows[6].capitalEfficiency);
+  assert.equal(opt.rows.filter((r) => r.isBestNet).length, 1);
+  assert.equal(opt.rows.filter((r) => r.isBestRiskAdj).length, 1);
+});
+
+test("simulateRebalanceDrag captures whipsaw rebalance count & slippage friction vs passive range", () => {
+  const baseTs = 1797000000;
+  const prices = [100, 114, 96, 118, 92, 116, 89, 108, 95, 112, 91, 100];
+  const candles = prices.map((p, i) => [
+    baseTs + i * 3600,
+    i === 0 ? 100 : prices[i - 1],
+    Math.max(p, i === 0 ? 100 : prices[i - 1]) * 1.01,
+    Math.min(p, i === 0 ? 100 : prices[i - 1]) * 0.99,
+    p,
+    40000,
+  ]);
+  const reb = simulateRebalanceDrag({
+    candles,
+    depositUsd: 2000,
+    poolTvlUsd: 250000,
+    feeRate: 0.0025,
+    rangePct: 10,
+    slippageBps: 50,
+    solanaTxFeeUsd: 0.35,
+  });
+  assert.equal(reb.ok, true);
+  assert.ok(reb.rebalanceCount >= 4, `Expected >=4 rebalances, got ${reb.rebalanceCount}`);
+  assert.ok(reb.rebalanceCostsUsd > 25, `Expected significant rebalance drag, got ${reb.rebalanceCostsUsd}`);
+
+  const fullReb = simulateRebalanceDrag({ candles, depositUsd: 2000, isFullRange: true });
+  assert.equal(fullReb.rebalanceCount, 0);
+  assert.equal(fullReb.rebalanceCostsUsd, 0);
+});
+
+test("backtester accurately models severe crash drawdown (-75%) without survivorship bias", () => {
+  const baseTs = 1797000000;
+  const crashCandles = [];
+  for (let i = 0; i < 60; i++) {
+    const p = 1.0 * Math.pow(0.25, i / 59);
+    const prev = i === 0 ? 1.0 : 1.0 * Math.pow(0.25, (i - 1) / 59);
+    crashCandles.push([baseTs + i * 86400, prev, Math.max(prev, p) * 1.03, Math.min(prev, p) * 0.97, p, 50000]);
+  }
+  const bt = runLpBacktest({
+    candles: crashCandles,
+    depositUsd: 2000,
+    poolTvlUsd: 500000,
+    lowerPct: 20,
+    upperPct: 20,
+    timeframe: "day",
+  });
+  assert.equal(bt.ok, true);
+  assert.ok(bt.summary.priceChangePct < -70);
+  assert.ok(bt.summary.inRangePct < 40);
+  assert.ok(bt.summary.lpMaxDrawdownPct > 50);
+  assert.ok(bt.summary.netPnlUsd < 0);
+});
+
+test("analyzeTokenizedStockSpreads classifies actionable arb vs slippage-eaten vs parity", () => {
+  const nvdaSpec = CURATED_STRESS_AND_RWA_POOLS.find((x) => x.ticker === "NVDA");
+  const tslaSpec = CURATED_STRESS_AND_RWA_POOLS.find((x) => x.ticker === "TSLA");
+  const spySpec = CURATED_STRESS_AND_RWA_POOLS.find((x) => x.ticker === "SPY");
+
+  const spreads = analyzeTokenizedStockSpreads({
+    solanaPools: [
+      { address: nvdaSpec.address, name: "NVDAx / USDC", dexName: "Raydium CLMM", baseMint: "M_NVDA", basePriceUsd: 130.0, tvlUsd: 2e6, vol24hUsd: 7e5 },
+      { address: tslaSpec.address, name: "TSLAx / USDC", dexName: "Raydium CLMM", baseMint: "M_TSLA", basePriceUsd: 350.5, tvlUsd: 1.9e6, vol24hUsd: 2e5 },
+      { address: spySpec.address, name: "SPYx / USDC", dexName: "Raydium CLMM", baseMint: "M_SPY", basePriceUsd: 710.0, tvlUsd: 3e5, vol24hUsd: 5e5 },
+    ],
+    cgTokenizedStocks: [
+      { symbol: "nvdab", name: "NVIDIA bStock", current_price: 128.0 },
+      { symbol: "tslab", name: "Tesla bStock", current_price: 350.0 },
+      { symbol: "spyb", name: "SPY bStock", current_price: 710.1 },
+    ],
+    jupiterRoundTripBpsByMint: { M_NVDA: 22, M_TSLA: 35, M_SPY: 18 },
+    poolFeeBps: 25,
+  });
+
+  assert.equal(spreads.length, 3);
+  const nvda = spreads.find((x) => x.ticker === "NVDA");
+  const tsla = spreads.find((x) => x.ticker === "TSLA");
+  const spy = spreads.find((x) => x.ticker === "SPY");
+
+  assert.equal(nvda.signal, "RICH_ARB");
+  assert.ok(nvda.spreadBps > 150);
+  assert.ok(nvda.netArbEdgeBps > 100);
+  assert.equal(tsla.signal, "SLIPPAGE_EATEN");
+  assert.ok(tsla.netArbEdgeBps < 0);
+  assert.equal(spy.signal, "PARITY");
+});
+
+test("computeWalletExitSummary accurately quantifies Paper NAV vs Executable Exit Value & Frozen/Illiquid traps", () => {
+  const res = computeWalletExitSummary([
+    { mint: USDC_MINT, symbol: "USDC", uiAmount: 1000, spotUsdPrice: 1.0, isFrozen: false, exitSlippageBps: 0 },
+    { mint: SOL_MINT, symbol: "SOL", uiAmount: 10, spotUsdPrice: 100.0, isFrozen: false, exitSlippageBps: 15 },
+    { mint: "LongTailMint1", symbol: "MEME", uiAmount: 5000, spotUsdPrice: 0.2, isFrozen: false, exitSlippageBps: 800 },
+    { mint: "FrozenScamMint", symbol: "RUG", uiAmount: 1000, spotUsdPrice: 0.5, isFrozen: true, exitSlippageBps: null },
+  ]);
+
+  assert.ok(Math.abs(res.paperNavUsd - 3500) < 1e-9);
+  assert.ok(Math.abs(res.executableNavUsd - 2918.5) < 1e-9);
+  assert.ok(Math.abs(res.totalHaircutUsd - 581.5) < 1e-9);
+  assert.equal(res.frozenCount, 1);
+  assert.equal(res.exitGrade, "SEVERE_ILLIQUIDITY");
+  assert.equal(res.worstHolding.symbol, "RUG");
+});
+
+test("computeWalletExitSummary grades clean liquid portfolios as INSTITUTIONAL", () => {
+  const res = computeWalletExitSummary([
+    { mint: USDC_MINT, symbol: "USDC", uiAmount: 5000, spotUsdPrice: 1.0, isFrozen: false, exitSlippageBps: 0 },
+    { mint: SOL_MINT, symbol: "SOL", uiAmount: 20, spotUsdPrice: 100.0, isFrozen: false, exitSlippageBps: 8 },
+  ]);
+  assert.equal(res.exitGrade, "INSTITUTIONAL");
+  assert.ok(res.totalHaircutBps < 10);
+});
+
+test("PumpSwap & Meteora execution links route to exact venue URLs", () => {
+  const pump = buildSolanaExecutionLinks({ address: "PoolP", baseMint: "BaseP", quoteMint: SOL_MINT, dexId: "pumpswap" }, 1000);
+  assert.ok(pump.dexLpUrl.includes("swap.pump.fun"));
+  const met = buildSolanaExecutionLinks({ address: "PoolM", baseMint: "BaseM", quoteMint: USDC_MINT, dexId: "meteora" }, 2000);
+  assert.ok(met.dexLpUrl.includes("app.meteora.ag/dlmm/PoolM"));
+});
+
+test("initClmmPosition handles single-sided entry below pLower and above pUpper cleanly", () => {
+  const below = initClmmPosition({ depositUsd: 1000, p0: 50, pLower: 80, pUpper: 120 });
+  assert.equal(below.y0, 0);
+  assert.ok(Math.abs(below.x0 * 50 - 1000) < 1e-9);
+
+  const above = initClmmPosition({ depositUsd: 1000, p0: 150, pLower: 80, pUpper: 120 });
+  assert.equal(above.x0, 0);
+  assert.ok(Math.abs(above.y0 - 1000) < 1e-9);
+});
+
+test("normalizeOhlcv deduplicates timestamps and strips corrupted zero/negative candles", () => {
+  const dirty = [
+    [1000, 10, 12, 9, 11, 500],
+    [1000, 10, 12, 9, 11, 500],
+    [2000, 0, 12, 9, 11, 500],
+    [3000, 11, 13, 10, 12, -5],
+  ];
+  const clean = normalizeOhlcv(dirty);
+  assert.equal(clean.length, 2);
+  assert.equal(clean[0].ts, 1000);
+  assert.equal(clean[1].volumeUsd, 0);
+});
+
+test("risk engine flags SEVERE_DRAWDOWN & STAGNANT_VOLUME on crashed zombie pools like MELANIA", () => {
+  const r = evaluatePositionRisk({
+    poolTvlUsd: 6500000,
+    depositUsd: 2000,
+    inRangePct: 52,
+    annualizedVolPct: 95,
+    lpMaxDrawdownPct: 50.5,
+    volToTvl: 0.0004,
+    roundTripSlippageBps: 50,
+  });
+  const codes = new Set(r.flags.map((f) => f.code));
+  assert.ok(codes.has("SEVERE_DRAWDOWN"));
+  assert.ok(codes.has("STAGNANT_VOLUME"));
+  assert.ok(r.score >= 55, `Expected crashed stagnant pool risk >=55, got ${r.score}`);
+});
+
+test("analyzeTokenizedStockSpreads computes multi-issuer median consensus across peer issuers", () => {
+  const tslaSpec = CURATED_STRESS_AND_RWA_POOLS.find((x) => x.ticker === "TSLA");
+  const out = analyzeTokenizedStockSpreads({
+    solanaPools: [
+      { address: tslaSpec.address, name: "TSLAx / USDC", dexName: "Raydium CLMM", baseMint: "M_TSLA", basePriceUsd: 354.5, tvlUsd: 1.9e6, vol24hUsd: 2e5 },
+    ],
+    cgTokenizedStocks: [
+      { symbol: "tslab", name: "Tesla bStocks", current_price: 353.0 },
+      { symbol: "tslaon", name: "Tesla Ondo", current_price: 353.5 },
+      { symbol: "eqtsla", name: "Tesla EQX", current_price: 354.0 },
+    ],
+    jupiterRoundTripBpsByMint: { M_TSLA: 4.0 },
+    poolFeeBps: 25,
+  });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].refIssuerCount, 3);
+  assert.ok(Math.abs(out[0].refPrice - 353.5) < 1e-9);
+  assert.ok(out[0].refLabel.includes("Median of 3 issuers"));
 });
