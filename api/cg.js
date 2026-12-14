@@ -16,10 +16,15 @@ export default async function handler(req, res) {
   const hostKey = String(req.query.host || 'cg');
   const base = ALLOWED_UPSTREAMS[hostKey];
   const rawPath = String(req.query.path || '');
-  const [pathname, embeddedQuery = ''] = rawPath.split('?');
-  if (!base || !/^\/[a-zA-Z0-9/_,-]+$/.test(pathname) || pathname.includes('..')) {
+  const [rawPathname, embeddedQuery = ''] = rawPath.split('?');
+  let pathname = rawPathname;
+  try {
+    pathname = decodeURIComponent(rawPathname);
+  } catch {}
+  if (!base || !/^\/[a-zA-Z0-9/_.,-]+$/.test(pathname) || pathname.includes('..')) {
     return res.status(400).json({ error: 'Invalid proxy target' });
   }
+  const encodedPath = pathname.split('/').map((seg) => encodeURIComponent(seg)).join('/');
 
   const fwd = new URLSearchParams(embeddedQuery);
   for (const [k, v] of Object.entries(req.query)) {
@@ -27,7 +32,7 @@ export default async function handler(req, res) {
     if (Array.isArray(v)) v.forEach((item) => fwd.append(k, String(item)));
     else if (v !== undefined) fwd.set(k, String(v));
   }
-  const targetUrl = `${base}${pathname}${fwd.toString() ? `?${fwd.toString()}` : ''}`;
+  const targetUrl = `${base}${encodedPath}${fwd.toString() ? `?${fwd.toString()}` : ''}`;
 
   const headers = { Accept: 'application/json', 'User-Agent': 'SolanaLPLens/4.0' };
   const demoKey = req.headers['x-cg-demo-api-key'] || process.env.COINGECKO_DEMO_API_KEY || '';
