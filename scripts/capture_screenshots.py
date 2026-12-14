@@ -163,16 +163,20 @@ def main():
         cdp.send("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 820, "deviceScaleFactor": 1, "mobile": False})
         cdp.send("Page.navigate", {"url": f"http://127.0.0.1:{port}/"})
 
+        # App defaults to CoinGecko Moon Light Mode; toggle to Moon Night Dark for Shots 2 & 3
         for _ in range(35):
             if cdp.eval("document.querySelectorAll('#frontierTableWrap tbody tr').length >= 7"):
                 break
             time.sleep(0.8)
         time.sleep(1.5)
+        cdp.eval("document.getElementById('btnThemeToggle')?.click()")
+        time.sleep(0.4)
         cdp.eval("window.scrollTo(0, 520)")
         time.sleep(0.4)
         cdp.snap(OUT_DIR / "02_range_frontier_rebalance.png")
         cdp.eval("window.scrollTo(0, 0)")
 
+        # Shot 3 (Moon Night Dark): Live Solana Wallet Exit-Liquidity Audit
         cdp.eval("document.querySelector('.nav-tabs button[data-tab=\"wallet\"]').click()")
         time.sleep(0.5)
         cdp.eval("document.getElementById('btnAuditLiveTrader').click()")
@@ -183,9 +187,11 @@ def main():
         time.sleep(0.6)
         cdp.snap(OUT_DIR / "03_wallet_exit_liquidity_audit.png")
 
+        # Switch back to default CoinGecko Moon Light Mode for Shots 1 & 4!
         cdp.eval("document.getElementById('btnThemeToggle')?.click()")
         time.sleep(0.4)
 
+        # Shot 4 (Moon Light Mode): Live xStocks Multi-Issuer Arbitrage & Funding Monitor
         cdp.eval("document.querySelector('.nav-tabs button[data-tab=\"macro\"]').click()")
         for _ in range(30):
             if cdp.eval("document.querySelectorAll('#xStocksArbWrap tbody tr').length >= 3 && document.querySelectorAll('#fundingTableWrap tbody tr').length >= 5"):
@@ -194,6 +200,7 @@ def main():
         time.sleep(0.6)
         cdp.snap(OUT_DIR / "04_xstocks_arb_funding.png")
 
+        # Shot 1 (Moon Light Mode): MELANIA 180d Survivorship-Free Crash Backtest
         cdp.eval("document.querySelector('.nav-tabs button[data-tab=\"discover\"]').click()")
         time.sleep(2.5)
         cdp.eval("document.querySelector('#stressPresetsGrid .stress-card[data-stress-addr=\"9DiruRpjnAnzhn6ts5HGLouHtJrT1JGsPbXNYCrFz2ad\"]')?.click()")

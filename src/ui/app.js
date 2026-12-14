@@ -1,3 +1,13 @@
+/**
+ * SolanaLP Lens v2.0 — Main Interactive Application Controller.
+ * Orchestrates:
+ *   1. Real-OHLCV CLMM Planner, 7-Band Optimal Range Frontier & Rebalance Drag Simulator
+ *   2. Live Solana Pool Discovery & Survivorship-Free Crash / Tokenized-Stock Stress Lab
+ *   3. Live Jupiter Swap v1 Slippage Curve, On-Chain Rug Audit, 300-Swap Flow & Solana Actions/Blinks
+ *   4. Live Solana Wallet Exit-Liquidity & Hidden Slippage Audit (Mainnet Balances + Quotes + RPC)
+ *   5. Live Solana xStocks (NVDAx/TSLAx/SPYx) Premium-vs-Slippage Arbitrage & Funding/Basis Monitor
+ *   6. Auditable Decision Ledger, Markdown/JSON/CSV Export, Shareable Hash Permalinks & API Telemetry
+ */
 import { CoinGeckoClient, normalizePoolsResponse } from "../api/coingecko.js";
 import {
   auditSolanaWalletLive,
@@ -30,7 +40,7 @@ import {
 } from "./charts.js";
 
 const DECISION_KEY = "solanalp_decision_log_v2";
-const THEME_KEY = "solanalp_moon_theme_v1";
+const THEME_KEY = "solanalp_moon_theme_v2";
 const FALLBACK_ACTIVE_TRADER = "ENXpm5APpJtv6pNbcSkYMnQLPETxEdXiqbgdja7jnq2x";
 
 const cg = new CoinGeckoClient();
@@ -128,7 +138,7 @@ function renderDecisionLog() {
         )
         .join("") +
       `</tbody></table>`
-    : `<div class="kpi-sub">No logged positions yet. Click <b>Save to Log</b> in Tab 1 to record an auditable position evaluation.</div>`;
+    : `<div class="kpi-sub">No logged positions yet. Click <b>Save to Decision Log</b> in Tab 1 to record an auditable position evaluation.</div>`;
 }
 
 function renderActiveBanner() {
@@ -264,7 +274,7 @@ function attachChartHover(containerId, series) {
   if (!svg || !tip || !series || series.length < 2) return;
 
   const guide = svg.querySelector(".hover-guide");
-  const padL = 66;
+  const padL = 64;
   const padR = 16;
   const W = 640;
   const plotW = W - padL - padR;
@@ -284,7 +294,7 @@ function attachChartHover(containerId, series) {
     }
     const tsStr = new Date(pt.ts * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
     tip.innerHTML = `
-      <div class="mono" style="color:var(--cg-success);margin-bottom:3px;">${esc(tsStr)}</div>
+      <div class="mono" style="color:#7dd3fc;margin-bottom:3px;">${esc(tsStr)}</div>
       <div>Close: <b class="mono">${fmtPrice(pt.close)}</b> · In-Range: <b class="mono">${(pt.inRangeFrac * 100).toFixed(0)}%</b></div>
       <div>LP Net: <b class="mono">${fmtUsd(pt.lpNetUsd)}</b> vs HODL: <b class="mono">${fmtUsd(pt.hodlUsd)}</b></div>
       <div>Cum. Fees: <b class="mono pos">+${fmtUsd(pt.cumFeesUsd)}</b> · IL: <b class="mono neg">${fmtPct(pt.ilPct)}</b></div>
@@ -720,6 +730,7 @@ async function loadMacroTab() {
   if (state.macroLoaded) return;
   state.macroLoaded = true;
 
+  // 1. Live Solana xStocks Premium/Discount vs Global Tokenized-Stock Reference + Jupiter RT Slippage
   (async () => {
     try {
       const [curated, cgStocks] = await Promise.all([
@@ -782,6 +793,7 @@ async function loadMacroTab() {
     }
   })();
 
+  // 2. Perpetual Funding & Open Interest
   cg.getDerivativesTickers()
     .then((val) => {
       if (!Array.isArray(val)) return;
@@ -811,6 +823,7 @@ async function loadMacroTab() {
       $("fundingTableWrap").innerHTML = `<div class="kpi-sub">Derivatives feed note: ${esc(err.message)}</div>`;
     });
 
+  // 3. RWA + Solana Dispersion (progressive render)
   let rwaData = [];
   let solData = [];
   const renderMarkets = () => {
@@ -1108,7 +1121,7 @@ function wireEvents() {
 }
 
 function applyTheme(mode) {
-  const theme = mode === "light" ? "light" : "dark";
+  const theme = mode === "dark" ? "dark" : "light";
   document.documentElement.setAttribute("data-theme", theme);
   if ($("themeIcon")) $("themeIcon").textContent = theme === "light" ? "🌙" : "☀";
   if ($("themeLabel")) $("themeLabel").textContent = theme === "light" ? "Moon Night" : "Moon Light";
@@ -1120,12 +1133,13 @@ function applyTheme(mode) {
 async function bootstrap() {
   const qs = new URLSearchParams(window.location.search || "");
   const savedTheme = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })();
-  applyTheme(qs.get("theme") === "light" ? "light" : qs.get("theme") === "dark" ? "dark" : savedTheme || "dark");
+  applyTheme(qs.get("theme") === "dark" ? "dark" : qs.get("theme") === "light" ? "light" : savedTheme || "light");
   wireEvents();
   renderDecisionLog();
   renderStressPresets();
   updateTelemetryUI(cg.getTelemetry());
 
+  // Parse optional shareable hash permalink (#pool=...&deposit=...&range=...&tf=...&slip=...)
   const hash = (window.location.hash || "").replace(/^#/, "");
   if (hash) {
     const p = new URLSearchParams(hash);

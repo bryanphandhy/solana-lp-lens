@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
+  <!-- CoinGecko-style Top Market Stats Ribbon -->
   <div class="stats-ribbon">
     <div class="stats-ribbon-inner">
       <div class="ribbon-metrics">
@@ -31,12 +32,13 @@
           <span class="cg-dot"></span>Data powered by CoinGecko
         </a>
         <button id="btnThemeToggle" class="theme-toggle" type="button" title="Toggle CoinGecko Moon Light / Moon Night Dark Mode" aria-label="Toggle Light and Dark theme">
-          <span id="themeIcon">☀</span> <span id="themeLabel">Light</span>
+          <span id="themeIcon">🌙</span> <span id="themeLabel">Moon Night</span>
         </button>
       </div>
     </div>
   </div>
 
+  <!-- Main Flat CoinGecko Header -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand-wrap">
@@ -54,6 +56,7 @@
     </div>
   </header>
 
+  <!-- CoinGecko Underline Navigation Tabs -->
   <nav class="nav-tabs" aria-label="Primary Views">
     <div class="nav-tabs-inner">
       <button class="active" data-tab="planner" type="button">1. LP Planner &amp; Frontier</button>
@@ -71,6 +74,7 @@
       <span class="mono status-hint">20/20 Math Tests · Zero Bundled Keys</span>
     </div>
 
+    <!-- Active Pool Summary Strip -->
     <section id="activeBanner" class="banner">
       <div>
         <div class="banner-pool" id="activePoolTitle">Loading live Solana pool…</div>
@@ -79,6 +83,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;" id="activePoolActions"></div>
     </section>
 
+    <!-- TAB 1: LP PLANNER & RANGE FRONTIER OPTIMIZER -->
     <section id="tab-planner" class="tab-panel active">
       <div class="kpi-grid" id="plannerKpis"></div>
 
@@ -192,6 +197,7 @@
       </div>
     </section>
 
+    <!-- TAB 2: POOLS & SURVIVORSHIP-FREE CRASH STRESS LAB -->
     <section id="tab-discover" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -229,6 +235,7 @@
       </div>
     </section>
 
+    <!-- TAB 3: SLIPPAGE, RUG AUDIT & SOLANA EXECUTION / BLINKS -->
     <section id="tab-execution" class="tab-panel">
       <div class="charts-grid" style="margin-bottom:14px;">
         <div class="card">
@@ -271,6 +278,7 @@
       </div>
     </section>
 
+    <!-- TAB 4: LIVE SOLANA WALLET EXIT-LIQUIDITY & HIDDEN SLIPPAGE AUDIT -->
     <section id="tab-wallet" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -312,6 +320,7 @@
       </div>
     </section>
 
+    <!-- TAB 5: SOLANA xSTOCKS PREMIUM-VS-SLIPPAGE ARB & FUNDING/BASIS MONITOR -->
     <section id="tab-macro" class="tab-panel">
       <div class="card" style="margin-bottom:14px;">
         <div class="card-head">
@@ -342,6 +351,7 @@
       </div>
     </section>
 
+    <!-- TAB 6: DECISION LOG, MATH TRANSPARENCY & API TELEMETRY -->
     <section id="tab-ledger" class="tab-panel">
       <div class="charts-grid" style="margin-bottom:14px;">
         <div class="card">

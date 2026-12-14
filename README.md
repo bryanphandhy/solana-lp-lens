@@ -24,7 +24,7 @@ Long-tail Solana DEX pools on **Raydium CLMM, Orca Whirlpools, Meteora DLMM, and
 
 ## Screenshots (Live Production Data — CoinGecko Moon Light & Moon Night Dark)
 
-Built with the **CoinGecko Moon Design System** (Gecko Green `#4BCC00` / `#00A83E`, Moon Night `#0D1217` & Moon Light `#FFFFFF` live toggle, Top Market Stats Ribbon, Inter + JetBrains Mono `tabular-nums`, and CoinGecko `▲`/`▼` directional indicators):
+Built with the **CoinGecko Moon Design System** (default **Moon Light `#FFFFFF`** with 1-click **Moon Night `#0D1217`** toggle, Gecko Green `#4BCC00` / `#00A83E`, Top Market Stats Ribbon, Inter + JetBrains Mono `tabular-nums`, and CoinGecko `▲`/`▼` directional indicators):
 
 ### 1. Survivorship-Free 180-Day Real-OHLCV Backtester (`MELANIA / USDC`, `68/100 HIGH RISK` — Moon Light Mode)
 ![Survivorship-Free Real-OHLCV Backtester](./docs/screenshots/01_survivorship_free_planner.png)

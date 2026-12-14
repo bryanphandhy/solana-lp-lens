@@ -1,48 +1,11 @@
-:root,
-[data-theme="dark"] {
-  --bg: #0d1217;
-  --bg-subtle: #111821;
-  --panel: #161e29;
-  --panel-alt: #1b2533;
-  --panel-hover: #202c3d;
-  --border: #253242;
-  --border-strong: #324357;
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --cg-green: #4bcc00;
-  --cg-green-hover: #3fb300;
-  --cg-green-ink: #071203;
-  --cg-green-soft: rgba(75, 204, 0, 0.14);
-  --cg-green-border: rgba(75, 204, 0, 0.36);
-  --cg-success: #22c55e;
-  --cg-red: #ff4d47;
-  --cg-red-soft: rgba(255, 58, 51, 0.14);
-  --cg-red-border: rgba(255, 58, 51, 0.38);
-  --cg-warn: #facc15;
-  --cg-warn-soft: rgba(250, 204, 21, 0.13);
-  --cg-warn-border: rgba(250, 204, 21, 0.36);
-  --cg-info: #33c0ff;
-  --cg-info-soft: rgba(51, 192, 255, 0.12);
-  --cg-info-border: rgba(51, 192, 255, 0.34);
-  --cg-dex-bg: #1e293b;
-  --cg-dex-text: #cbd5e1;
-  --input-bg: #0d1217;
-  --th-bg: #121923;
-  --row-sel: rgba(75, 204, 0, 0.12);
-  --chart-grid: rgba(148, 163, 184, 0.14);
-  --chart-axis: #94a3b8;
-  --chart-price: #4bcc00;
-  --chart-hodl: #94a3b8;
-  --chart-payoff: #33c0ff;
-  --chart-band-fill: rgba(75, 204, 0, 0.14);
-  --chart-band-stroke: #4bcc00;
-  --chart-area-pos: rgba(75, 204, 0, 0.14);
-  --chart-area-neg: rgba(255, 77, 71, 0.14);
-  --chart-wick-in: rgba(75, 204, 0, 0.45);
-  --chart-wick-out: rgba(250, 204, 21, 0.55);
-  --tooltip-bg: rgba(13, 18, 23, 0.97);
-}
+/* ==========================================================================
+   SolanaLP Lens v2.0 — CoinGecko Moon Design System (Moon Night & Moon Light)
+   Authentic CoinGecko tokens:
+     Gecko Green #4BCC00 | Success #00A83E | Danger #FF3A33 | Info #33C0FF
+     Moon Night #0D1217  | Moon Light #FFFFFF | Inter + JetBrains Mono
+   ========================================================================== */
 
+:root,
 [data-theme="light"] {
   --bg: #f8fafc;
   --bg-subtle: #f1f5f9;
@@ -87,6 +50,50 @@
   --tooltip-bg: rgba(255, 255, 255, 0.98);
 }
 
+[data-theme="dark"] {
+  --bg: #0d1217;
+  --bg-subtle: #111821;
+  --panel: #161e29;
+  --panel-alt: #1b2533;
+  --panel-hover: #202c3d;
+  --border: #253242;
+  --border-strong: #324357;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --cg-green: #4bcc00;
+  --cg-green-hover: #3fb300;
+  --cg-green-ink: #071203;
+  --cg-green-soft: rgba(75, 204, 0, 0.14);
+  --cg-green-border: rgba(75, 204, 0, 0.36);
+  --cg-success: #22c55e;
+  --cg-red: #ff4d47;
+  --cg-red-soft: rgba(255, 58, 51, 0.14);
+  --cg-red-border: rgba(255, 58, 51, 0.38);
+  --cg-warn: #facc15;
+  --cg-warn-soft: rgba(250, 204, 21, 0.13);
+  --cg-warn-border: rgba(250, 204, 21, 0.36);
+  --cg-info: #33c0ff;
+  --cg-info-soft: rgba(51, 192, 255, 0.12);
+  --cg-info-border: rgba(51, 192, 255, 0.34);
+  --cg-dex-bg: #1e293b;
+  --cg-dex-text: #cbd5e1;
+  --input-bg: #0d1217;
+  --th-bg: #121923;
+  --row-sel: rgba(75, 204, 0, 0.12);
+  --chart-grid: rgba(148, 163, 184, 0.14);
+  --chart-axis: #94a3b8;
+  --chart-price: #4bcc00;
+  --chart-hodl: #94a3b8;
+  --chart-payoff: #33c0ff;
+  --chart-band-fill: rgba(75, 204, 0, 0.14);
+  --chart-band-stroke: #4bcc00;
+  --chart-area-pos: rgba(75, 204, 0, 0.14);
+  --chart-area-neg: rgba(255, 77, 71, 0.14);
+  --chart-wick-in: rgba(75, 204, 0, 0.45);
+  --chart-wick-out: rgba(250, 204, 21, 0.55);
+  --tooltip-bg: rgba(13, 18, 23, 0.97);
+}
+
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0;
@@ -101,37 +108,73 @@ a:hover { text-decoration: underline; }
 .num { font-variant-numeric: tabular-nums; }
 .cg-accent { color: var(--cg-success); }
 
-.stats-ribbon { background: var(--bg-subtle); border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--muted); }
-.stats-ribbon-inner { max-width: 1440px; margin: 0 auto; padding: 6px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+/* Top Market Stats Ribbon (CoinGecko signature bar) */
+.stats-ribbon {
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.stats-ribbon-inner {
+  max-width: 1440px; margin: 0 auto; padding: 6px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
 .ribbon-metrics { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ribbon-item b { color: var(--text); font-weight: 600; }
 .ribbon-sep { opacity: 0.4; }
 .ribbon-right { display: flex; align-items: center; gap: 10px; }
-.cg-powered-link { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--cg-success); }
-.cg-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--cg-green); display: inline-block; }
+.cg-powered-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 600; color: var(--cg-success);
+}
+.cg-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--cg-green);
+  display: inline-block;
+}
 .theme-toggle {
-  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--panel); color: var(--text);
   font-size: 11.5px; font-weight: 600; cursor: pointer; transition: 0.12s;
 }
 .theme-toggle:hover { border-color: var(--cg-green); }
 
-.topbar { background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 25; }
-.topbar-inner { max-width: 1440px; margin: 0 auto; padding: 11px 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+/* Flat Header */
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 25;
+}
+.topbar-inner {
+  max-width: 1440px; margin: 0 auto; padding: 11px 20px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
 .brand-wrap { display: flex; align-items: center; gap: 10px; }
 .logo-mark {
-  width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
-  font-weight: 800; font-size: 14px; letter-spacing: -0.02em; background: var(--cg-green); color: var(--cg-green-ink);
+  width: 34px; height: 34px; border-radius: 9px;
+  display: grid; place-items: center; font-weight: 800; font-size: 14px; letter-spacing: -0.02em;
+  background: var(--cg-green); color: var(--cg-green-ink);
 }
-.brand-title { font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; display: flex; align-items: center; gap: 7px; }
-.ver-badge { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--cg-green-soft); color: var(--cg-success); border: 1px solid var(--cg-green-border); }
+.brand-title {
+  font-size: 16.5px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25;
+  display: flex; align-items: center; gap: 7px;
+}
+.ver-badge {
+  font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+  background: var(--cg-green-soft); color: var(--cg-success); border: 1px solid var(--cg-green-border);
+}
 .brand-sub { font-size: 11.5px; color: var(--muted); }
 .top-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.wallet-pill { font-size: 11.5px; color: var(--muted); padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-alt); }
+.wallet-pill {
+  font-size: 11.5px; color: var(--muted); padding: 5px 10px;
+  border: 1px solid var(--border); border-radius: 8px; background: var(--panel-alt);
+}
 
+/* Pills & Semantic Badges */
 .pill {
   display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
-  padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-alt); color: var(--muted);
+  padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--panel-alt); color: var(--muted);
 }
 .pill.ok { color: var(--cg-success); border-color: var(--cg-green-border); background: var(--cg-green-soft); }
 .pill.warn { color: var(--cg-warn); border-color: var(--cg-warn-border); background: var(--cg-warn-soft); }
@@ -139,6 +182,7 @@ a:hover { text-decoration: underline; }
 .pill.cyan { color: var(--cg-info); border-color: var(--cg-info-border); background: var(--cg-info-soft); }
 .pill.violet { color: var(--cg-dex-text); border-color: var(--border-strong); background: var(--cg-dex-bg); }
 
+/* Buttons (Flat Gecko Green CTA — Zero Generic Gradients) */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   background: var(--panel-alt); color: var(--text); border: 1px solid var(--border-strong);
@@ -146,16 +190,26 @@ a:hover { text-decoration: underline; }
   cursor: pointer; transition: background 0.12s, border-color 0.12s; text-decoration: none;
 }
 .btn:hover { border-color: var(--cg-green); background: var(--panel-hover); text-decoration: none; }
-.btn.primary { background: var(--cg-green); border-color: var(--cg-green); color: var(--cg-green-ink); font-weight: 700; }
+.btn.primary {
+  background: var(--cg-green); border-color: var(--cg-green); color: var(--cg-green-ink); font-weight: 700;
+}
 .btn.primary:hover { background: var(--cg-green-hover); border-color: var(--cg-green-hover); color: var(--cg-green-ink); }
 .btn.sm { padding: 5px 10px; font-size: 11.5px; }
 
-.nav-tabs { background: var(--panel); border-bottom: 1px solid var(--border); }
-.nav-tabs-inner { max-width: 1440px; margin: 0 auto; padding: 0 20px; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+/* CoinGecko Underline Tab Bar */
+.nav-tabs {
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.nav-tabs-inner {
+  max-width: 1440px; margin: 0 auto; padding: 0 20px;
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
+}
 .nav-tabs-inner::-webkit-scrollbar { display: none; }
 .nav-tabs button {
   background: transparent; color: var(--muted); border: none; border-bottom: 2.5px solid transparent;
-  padding: 10px 13px; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: color 0.12s, border-color 0.12s;
+  padding: 10px 13px; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  transition: color 0.12s, border-color 0.12s;
 }
 .nav-tabs button:hover { color: var(--text); }
 .nav-tabs button.active { color: var(--text); border-bottom-color: var(--cg-green); }
@@ -165,14 +219,17 @@ a:hover { text-decoration: underline; }
 .tab-panel.active { display: block; }
 
 .status-bar {
-  font-size: 12px; color: var(--muted); padding: 7px 12px; background: var(--panel);
-  border: 1px solid var(--border); border-radius: 8px; margin-bottom: 12px;
-  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  font-size: 12px; color: var(--muted); padding: 7px 12px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
 }
 .status-hint { font-size: 11px; color: var(--cg-success); font-weight: 600; }
 
+/* Active Pool Summary Strip (Flat CoinGecko Card with Left Gecko Accent) */
 .banner {
-  background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--cg-green);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--cg-green);
   border-radius: 10px; padding: 12px 16px; margin-bottom: 14px;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
 }
@@ -180,14 +237,22 @@ a:hover { text-decoration: underline; }
 .banner-meta { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .banner-meta b { color: var(--text); }
 
+/* Flat High-Density KPI Grid & Cards */
 .kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 .card .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 13px 14px; }
 .subcard { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; padding: 10px 11px; }
-.card h3, .subcard h3 { margin: 0 0 6px 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.card h3, .subcard h3 {
+  margin: 0 0 6px 0; font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+}
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
 .card-head h3 { margin: 0; }
-.source-tag { font-size: 10.5px; font-weight: 600; color: var(--cg-success); background: var(--cg-green-soft); border: 1px solid var(--cg-green-border); padding: 2px 7px; border-radius: 6px; }
+.source-tag {
+  font-size: 10.5px; font-weight: 600; color: var(--cg-success);
+  background: var(--cg-green-soft); border: 1px solid var(--cg-green-border);
+  padding: 2px 7px; border-radius: 6px;
+}
 
 .kpi-val { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 2px 0; line-height: 1.25; }
 .kpi-sub { font-size: 11.5px; color: var(--muted); }
@@ -204,18 +269,21 @@ a:hover { text-decoration: underline; }
 .stress-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .stress-card {
   background: var(--panel-alt); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
-  cursor: pointer; transition: 0.12s; text-align: left; color: var(--text); display: flex; flex-direction: column; gap: 5px;
+  cursor: pointer; transition: 0.12s; text-align: left; color: var(--text);
+  display: flex; flex-direction: column; gap: 5px;
 }
 .stress-card:hover { border-color: var(--cg-green); background: var(--panel-hover); }
 .stress-card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
 .stress-card-title { font-size: 12.5px; font-weight: 700; letter-spacing: -0.01em; }
 .stress-card-meta { font-size: 11px; color: var(--muted); }
 
+/* Form Controls */
 .ctrl-group { margin-bottom: 11px; }
 .ctrl-group label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
 .ctrl-group label b { color: var(--text); }
 .ctrl-group input[type="number"], .ctrl-group input[type="text"], .ctrl-group input[type="password"], .ctrl-group select {
-  width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--input-bg); color: var(--text); font-size: 13px;
+  width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border-strong);
+  background: var(--input-bg); color: var(--text); font-size: 13px;
 }
 .ctrl-group input:focus, .ctrl-group select:focus { outline: none; border-color: var(--cg-green); }
 .ctrl-group input[type="range"] { width: 100%; accent-color: var(--cg-green); }
@@ -227,6 +295,7 @@ a:hover { text-decoration: underline; }
 .chip:hover { color: var(--text); border-color: var(--cg-green); }
 .chip.active { background: var(--cg-green); border-color: var(--cg-green); color: var(--cg-green-ink); font-weight: 700; }
 
+/* Charts & Interactive Tooltip */
 .chart-host { position: relative; }
 .chart-svg { width: 100%; height: auto; display: block; }
 .svg-axis { fill: var(--chart-axis); font-size: 10.5px; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
@@ -238,22 +307,33 @@ a:hover { text-decoration: underline; }
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28); max-width: 265px; line-height: 1.45;
 }
 
-.risk-flag { padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; font-size: 12px; border: 1px solid var(--border); background: var(--panel-alt); display: flex; gap: 8px; align-items: flex-start; }
+.risk-flag {
+  padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; font-size: 12px;
+  border: 1px solid var(--border); background: var(--panel-alt); display: flex; gap: 8px; align-items: flex-start;
+}
 .risk-flag.HIGH { border-color: var(--cg-red-border); background: var(--cg-red-soft); }
 .risk-flag.MED { border-color: var(--cg-warn-border); background: var(--cg-warn-soft); }
 
+/* High-Density CoinGecko Tables */
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-th { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); background: var(--th-bg); }
+th {
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--muted); background: var(--th-bg);
+}
 tr.clickable { cursor: pointer; transition: background 0.1s; }
 tr.clickable:hover { background: var(--panel-hover); }
 tr.selected { background: var(--row-sel); }
 
 .search-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 11px; }
-.search-bar input { flex: 1; min-width: 220px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--input-bg); color: var(--text); }
+.search-bar input {
+  flex: 1; min-width: 220px; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--border-strong); background: var(--input-bg); color: var(--text);
+}
 .search-bar input:focus { outline: none; border-color: var(--cg-green); }
 
+/* Slippage & Haircut Bars */
 .slip-row { margin-bottom: 10px; }
 .slip-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
 .slip-track { height: 8px; background: var(--panel-alt); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
@@ -264,9 +344,17 @@ tr.selected { background: var(--row-sel); }
 .bar-muted { background: var(--muted); }
 .slip-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
 
-.formula-box { background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 11px; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 11.5px; color: var(--text); overflow-x: auto; white-space: pre; }
+.formula-box {
+  background: var(--input-bg); border: 1px solid var(--border); border-radius: 8px; padding: 11px;
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 11.5px;
+  color: var(--text); overflow-x: auto; white-space: pre;
+}
 
-.cg-footer { border-top: 1px solid var(--border); background: var(--panel); padding: 15px 20px; margin-top: 16px; font-family: Arial, "Inter", sans-serif; }
+/* Official CoinGecko Attribution Footer */
+.cg-footer {
+  border-top: 1px solid var(--border); background: var(--panel); padding: 15px 20px; margin-top: 16px;
+  font-family: Arial, "Inter", sans-serif;
+}
 .cg-footer-inner { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
 .cg-attr-main { font-size: 12.5px; color: var(--text); }
 .cg-attr-sub { font-size: 11.5px; color: var(--muted); }
